@@ -1,0 +1,15 @@
+item,quantity,required_or_optional,purpose,connection_or_notes
+Raspberry Pi 3 Model B or B+,1,required,Offline face recognition and audio controller,Micro USB power and CSI camera connector; confirm exact board revision
+CSI camera module compatible with selected Pi 3,1,required,Captures the person's face,15-pin CSI ribbon to CAMERA connector; select module and cable for the board revision
+15-pin CSI ribbon cable,1,required,Camera data connection,Check ribbon contacts and connector latch with power disconnected
+microSD card 16 GB or larger,1,required,OS models SQLite database and WAV files,Class 10 recommended; install Raspberry Pi OS Lite 32-bit
+5 V 2.5 A micro USB power supply,1,required for bench,Stable Pi power during setup and stationary tests,Official or regulated supply; short high-quality cable
+Protected 5 V power bank rated at least 2.5 A,1,required for wearable demo,Portable power,Use regulated USB output and protection; do not wire a bare Li-ion cell directly
+Micro USB power cable,1,required,Power-bank connection,Short cable with low voltage drop
+Powered active speaker with 3.5 mm analog input,1,required,Spoken caregiver-approved WAV reminder,Pi A/V jack; speaker needs its own amplifier and power
+Protective Pi case,1,required,Protect board and prevent shorts,Allow access to CSI connector and cooling/ventilation
+Headband or wearable mount,1,required for wearable demo,Secure camera and board,Keep camera at eye level and do not obstruct vision
+Cable strain relief and fasteners,1 set,required for wearable demo,Prevent ribbon and power cable damage,Use clips or ties; no sharp ribbon bends
+Camera mount or bracket,1,required for wearable demo,Hold camera steadily,Position camera to match the eye direction
+Wi-Fi network,1,optional,Sync queued device events when available,Pi 3 built-in Wi-Fi; recognition remains local without it
+Camera lens calibration checkerboard,1,optional,Document actual camera geometry,Print known-size square pattern for calibration trials

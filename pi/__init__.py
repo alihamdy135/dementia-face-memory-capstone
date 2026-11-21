@@ -1,1 +1,1 @@
-"""Raspberry Pi 2 offline runtime."""
+"""Raspberry Pi 3 offline runtime."""

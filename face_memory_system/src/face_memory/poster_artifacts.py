@@ -31,7 +31,7 @@ def pending_report() -> dict[str, object]:
         "detection_or_encoding_failures": None,
         "pi_audio_response_max_ms": None,
         "pi_audio_response_p95_ms": None,
-        "pi_hardware_status": "awaiting_pi2_hardware_test",
+        "pi_hardware_status": "awaiting_pi3_hardware_test",
         "metrics": {
             metric: {"value": None, "status": "not_measured", "target": target}
             for metric, (target, _) in METRIC_TARGETS.items()
@@ -132,7 +132,7 @@ def _flow_svg() -> str:
         items.append(f'<rect x="{x}" y="170" width="150" height="92" rx="16" fill="#f0e8fb" stroke="#d9befc"/><text x="{x+75}" y="207" text-anchor="middle" font-size="18" font-weight="700" fill="#503183">{_escape(title)}</text><text x="{x+75}" y="235" text-anchor="middle" font-size="12" fill="#625970">{_escape(detail)}</text>')
     for x in (775, 575, 375):
         items.append(f'<path d="M{x} 216h-18m0 0 7-7m-7 7 7 7" stroke="#8066b4" stroke-width="2.5" fill="none"/>')
-    items.append('<rect x="284" y="342" width="420" height="66" rx="15" fill="#fbe9df" stroke="#efd1c2"/><text x="494" y="370" text-anchor="middle" font-size="16" font-weight="700" fill="#704d42">Pi 2 · SQLite + WAV · works offline</text><text x="494" y="392" text-anchor="middle" font-size="11" fill="#625970">Queued events sync when a connection returns</text><path d="M285 374H180V286H885V272" stroke="#c88e70" stroke-dasharray="6 6" stroke-width="2" fill="none"/>')
+    items.append('<rect x="284" y="342" width="420" height="66" rx="15" fill="#fbe9df" stroke="#efd1c2"/><text x="494" y="370" text-anchor="middle" font-size="16" font-weight="700" fill="#704d42">Pi 3 · SQLite + WAV · works offline</text><text x="494" y="392" text-anchor="middle" font-size="11" fill="#625970">Queued events sync when a connection returns</text><path d="M285 374H180V286H885V272" stroke="#c88e70" stroke-dasharray="6 6" stroke-width="2" fill="none"/>')
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" role="img"><rect width="1000" height="500" rx="24" fill="#fff"/><text x="500" y="76" text-anchor="middle" font-family="Arial,sans-serif" font-size="27" font-weight="700" fill="#241b38">System flow · local processing and matching</text>{''.join(items)}<text x="500" y="458" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" fill="#859289">Images are not retained · audio plays only after a confirmed match</text></svg>'''
 
 
@@ -159,8 +159,8 @@ def write_poster_artifacts(output_dir: str | Path, report: dict[str, object] | N
         ["detection_or_encoding_failures", report.get("detection_or_encoding_failures", ""), "report all failures", "reported" if report.get("detection_or_encoding_failures") is not None else "not_measured", ""],
         ["camera", metadata.get("camera", report.get("camera", "not recorded")), "record model and lens", "reported", ""],
         ["device", metadata.get("device", report.get("device", "not recorded")), "record actual device", "reported", ""],
-        ["pi_audio_response_max_ms", report.get("pi_audio_response_max_ms", ""), "measure at Pi 2 speaker", "not_measured" if report.get("pi_audio_response_max_ms") is None else "measured", ""],
-        ["pi_audio_response_p95_ms", report.get("pi_audio_response_p95_ms", ""), "measure at Pi 2 speaker", "not_measured" if report.get("pi_audio_response_p95_ms") is None else "measured", ""],
+        ["pi_audio_response_max_ms", report.get("pi_audio_response_max_ms", ""), "measure at Pi 3 speaker", "not_measured" if report.get("pi_audio_response_max_ms") is None else "measured", ""],
+        ["pi_audio_response_p95_ms", report.get("pi_audio_response_p95_ms", ""), "measure at Pi 3 speaker", "not_measured" if report.get("pi_audio_response_p95_ms") is None else "measured", ""],
     ])
     with (out / "poster_metrics.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)

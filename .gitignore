@@ -21,11 +21,16 @@ private_data/
 **/*.png
 !reports/public/screenshots/*.png
 !reports/public/fei_poster_figures/*.png
+!deliverables/01_results/figures_color/*.png
+!deliverables/06_hardware/wiring_diagram.png
 **/*.webp
 reports/private/
 reports/fei_poster_figures/
 face_memory_system/data/
 face_memory_system/models/*.onnx
+deliverables/03_pi3_models/models/*.onnx
+!deliverables/04_reports/*.pdf
+!deliverables/06_hardware/*.pdf
 face_memory_system/reports/private/
 face_memory_system/.pytest_cache/
 dementia_face_memory_prototype.zip

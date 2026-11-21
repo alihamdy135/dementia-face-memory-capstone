@@ -2,15 +2,19 @@
 
 Memento is a capstone prototype that helps a caregiver identify a person from an enrolled face and recall caregiver-provided facts and conversation notes. It is not a medical device and must not be used for diagnosis, safety decisions, or unsupervised care.
 
-The repository contains an English, left-to-right Next.js website; a FastAPI face-processing service; MongoDB-backed user accounts and memories; a Raspberry Pi 2 offline runtime; and reproducible, Python-generated evaluation figures.
+The repository contains an English, left-to-right Next.js website; a FastAPI face-processing service; MongoDB-backed user accounts and memories; a Raspberry Pi 3 offline runtime; and reproducible, Python-generated evaluation figures.
 
 ## Current face-recognition benchmark
 
 YuNet + SFace was evaluated locally on the original color images from the FEI Face Database. On the locked test split, Known Top-1 accuracy was **98.6%** (493/500), Macro F1 was **99.22%**, and Unknown FPIR was **0%** (0/700). The benchmark threshold, `0.57770098`, was selected on a separate validation split before test evaluation. The Known Top-1 result is above the project's 80% target for this benchmark.
 
-This is a fixed-image research benchmark, not a measurement of the project's live camera, Raspberry Pi 2, or real-world caregiver workflow. FEI does not document capture sessions or camera and lens details, so no session IDs were invented. The website's default threshold, `0.45`, remains provisional and was not calibrated by this benchmark. FEI images and manifests are not included because the source permits research use but prohibits redistribution or reproduction.
+This is a fixed-image research benchmark, not a measurement of the project's live camera, Raspberry Pi 3, or real-world caregiver workflow. FEI does not document capture sessions or camera and lens details, so no session IDs were invented. The website's default threshold, `0.45`, remains provisional and was not calibrated by this benchmark. FEI images and manifests are not included because the source permits research use but prohibits redistribution or reproduction.
 
 See [the public benchmark report](reports/public/README.md) and the [Python-generated figures](reports/public/fei_poster_figures/README.md). All published identity labels in figures are anonymized.
+
+## Capstone handoff package
+
+The structured [deliverables folder](deliverables/README.md) contains the result CSVs and original-color figures, local FEI dataset pointer, Raspberry Pi 3 ONNX models and setup guide, B/W PDF reports with color figures, website source archive and public links, and hardware bill of materials and connection diagram. The public-safe package download is [`deliverables/capstone_deliverables_public.zip`](deliverables/capstone_deliverables_public.zip). FEI images and ONNX binaries are not redistributed in the public archive; the local package contains them, and the pinned ONNX downloader is included for reproduction.
 
 ## Features
 
@@ -135,7 +139,7 @@ face-memory-evaluate \
 
 The CLI creates a detailed JSON report and aggregate poster files. Keep detailed reports private if they contain IDs or local file paths. Only the anonymized aggregate results and figures under `reports/public/` belong in the public repository.
 
-## Raspberry Pi 2
+## Raspberry Pi 3
 
 From a person's card in the website, choose **Export to Pi**. Transfer the resulting private JSON file to the Pi using a trusted local method, then import and try a local test image:
 
@@ -145,7 +149,7 @@ python pi/face_memory_pi.py \
   --image /path/to/local-test.jpg
 ```
 
-The [Raspberry Pi 2 guide](pi/README.md) covers the operating system, camera and audio wiring, offline operation, event sync, and systemd setup. Pi latency and audio response measurements remain unmeasured until they are collected on the actual Pi 2 hardware.
+The [Raspberry Pi 3 guide](pi/README.md) covers the operating system, camera and audio wiring, offline operation, event sync, and systemd setup. Pi latency and audio response measurements remain unmeasured until they are collected on the actual Pi 3 hardware.
 
 ## Deploy on Vercel and connect MongoDB Atlas
 

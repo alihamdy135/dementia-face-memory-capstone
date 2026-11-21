@@ -1,0 +1,4 @@
+component,artifact,role,standalone_metrics,end_to_end_pipeline_result
+YuNet,face_detection_yunet_2023mar.onnx,Face detection and landmarks,not_individually_measured,part of YuNet + SFace test pipeline: known Top-1 98.6%; macro F1 99.22%; unknown FPIR 0%
+SFace,face_recognition_sface_2021dec.onnx,Face alignment and embedding extraction,not_individually_measured,part of YuNet + SFace test pipeline: known Top-1 98.6%; macro F1 99.22%; unknown FPIR 0%
+Identity matcher,cosine threshold + minimum margin,Open-set identity decision and abstention,not evaluated as a separately trained model,known Top-1 98.6% (493/500); known error 1.4%; macro F1 99.22%; unknown FPIR 0% (0/700)

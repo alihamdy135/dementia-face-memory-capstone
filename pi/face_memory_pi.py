@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline Pi 2 runner, sharing the website/evaluator YuNet-SFace pipeline."""
+"""Offline Pi 3 runner, sharing the website/evaluator YuNet-SFace pipeline."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from face_memory.settings import IDENTITY_THRESHOLD, MIN_MARGIN, MODEL_VERSION  
 
 DB_PATH = Path(os.environ.get("FACE_MEMORY_PI_DB", Path.home() / ".local/share/face-memory/face-memory.sqlite3"))
 AUDIO_DIR = Path(os.environ.get("FACE_MEMORY_PI_AUDIO_DIR", Path.home() / ".local/share/face-memory/audio"))
-DEVICE_ID = os.environ.get("FACE_MEMORY_DEVICE_ID", "pi2-face-memory")
+DEVICE_ID = os.environ.get("FACE_MEMORY_DEVICE_ID", "pi3-face-memory")
 
 
 class PiStore:
@@ -262,9 +262,9 @@ def main() -> int:
                 camera.stop()
     except KeyboardInterrupt:
         pass
-    print("Pi hardware status: PENDING — test this flow on the Raspberry Pi 2 before reporting hardware results.")
+    print("Pi hardware status: PENDING — test this flow on the Raspberry Pi 3 before reporting hardware results.")
     print(json.dumps({"spoken_response_count": len(latencies), "latency_max_ms": max(latencies) if latencies else None,
-                      "latency_p95_ms": percentile95(latencies), "measurement_status": "pending_pi2_hardware_test"}, indent=2))
+                      "latency_p95_ms": percentile95(latencies), "measurement_status": "pending_pi3_hardware_test"}, indent=2))
     uploaded, pending = store.upload_queue()
     print(f"Event sync: uploaded={uploaded}, queued={pending}; queued events contain status and timing only.")
     return 0

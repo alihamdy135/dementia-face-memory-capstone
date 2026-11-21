@@ -1,0 +1,9 @@
+metric,value,split_or_status,notes
+known_top1_accuracy,0.986,test,493 correct / 500 known queries
+known_query_error_rate,0.014000000000000012,test,7 incorrect / 500 known queries
+macro_f1,0.9922499712657833,test,100 enrolled identities plus Unknown
+unknown_fpir,0.0,test,0 false accepts / 700 unknown queries
+selected_threshold,0.577700983985554,validation,Locked before the test split
+minimum_match_margin,0.02,configuration,Cosine-score gap
+local_cpu_processing_p95_ms,51.7,test local x86_64,Image processing only; not camera-to-audio or Pi latency
+pi3_end_to_end_latency_ms,,not measured,Measure on the actual Pi 3 with the target camera and speaker

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1575" viewBox="0 0 1600 1050">
+<defs>
+ <marker id="arrow-gold" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D89A4B"/></marker>
+ <marker id="arrow-violet" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6B4BA8"/></marker>
+ <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#54789B"/></marker>
+ <style>text{font-family:Arial,Helvetica,sans-serif;fill:#242035}.head{font-weight:700}.muted{fill:#645E70}.small{font-size:19px}.body{font-size:23px}.section{font-size:29px;font-weight:700}.title{font-size:44px;font-weight:700}</style>
+</defs>
+<rect width="1600" height="1050" fill="#FBFAF8"/>
+<text x="65" y="70" class="title">Raspberry Pi 3 Wearable Connection Diagram</text>
+<text x="68" y="112" class="body muted">Offline recognition and spoken reminders; network sync is optional</text>
+
+<!-- Power bank -->
+<rect x="70" y="165" width="390" height="195" rx="22" fill="#F7EADB" stroke="#D89A4B" stroke-width="3"/>
+<text x="100" y="210" class="section">Protected power bank</text>
+<text x="100" y="253" class="body"><tspan x="100" dy="0">Regulated 5 V output</tspan><tspan x="100" dy="31">At least 2.5 A</tspan><tspan x="100" dy="31">USB-A to micro-USB cable</tspan></text>
+
+<!-- Camera -->
+<rect x="70" y="435" width="390" height="225" rx="22" fill="#EEE8F8" stroke="#6B4BA8" stroke-width="3"/>
+<text x="100" y="480" class="section">CSI camera module</text>
+<text x="100" y="523" class="body"><tspan x="100" dy="0">15-pin ribbon cable</tspan><tspan x="100" dy="31">Connect to CAMERA / CSI port</tspan><tspan x="100" dy="31">Power off before reseating</tspan></text>
+
+<!-- Wearable mount -->
+<rect x="70" y="755" width="390" height="175" rx="22" fill="#FFFFFF" stroke="#B9B4C0" stroke-width="3"/>
+<text x="100" y="800" class="section">Wearable assembly</text>
+<text x="100" y="840" class="body"><tspan x="100" dy="0">Headband + stable camera mount</tspan><tspan x="100" dy="31">Case + cable strain relief</tspan></text>
+
+<!-- Pi -->
+<rect x="590" y="205" width="520" height="650" rx="32" fill="#E6EEF4" stroke="#54789B" stroke-width="5"/>
+<text x="630" y="252" class="section">Raspberry Pi 3 Model B / B+</text>
+<text x="630" y="300" class="small head" style="fill:#6B4BA8">ON-DEVICE PIPELINE - OFFLINE</text>
+<text x="650" y="355" class="body"><tspan x="650" dy="0">1. CSI frame from the camera</tspan><tspan x="650" dy="38">2. YuNet ONNX detects face</tspan><tspan x="650" dy="38">3. SFace ONNX creates embedding</tspan><tspan x="650" dy="38">4. Cosine matcher accepts or abstains</tspan><tspan x="650" dy="38">5. SQLite + local WAV reminder</tspan></text>
+<line x1="630" y1="575" x2="1070" y2="575" stroke="#B9B4C0" stroke-width="2"/>
+<text x="630" y="615" class="small head">Physical interfaces</text>
+<text x="650" y="658" class="body"><tspan x="650" dy="0">micro-USB: regulated 5 V power</tspan><tspan x="650" dy="35">15-pin CSI: camera ribbon</tspan><tspan x="650" dy="35">3.5 mm A/V: powered speaker</tspan><tspan x="650" dy="35">microSD: OS, ONNX models, local data</tspan></text>
+
+<!-- Speaker -->
+<rect x="1190" y="485" width="340" height="220" rx="22" fill="#F7EADB" stroke="#D89A4B" stroke-width="3"/>
+<text x="1220" y="530" class="section">Powered speaker</text>
+<text x="1220" y="574" class="body"><tspan x="1220" dy="0">3.5 mm analog input</tspan><tspan x="1220" dy="31">Active / amplified</tspan><tspan x="1220" dy="31">Do not use a bare driver</tspan></text>
+
+<!-- Website/backend -->
+<rect x="1190" y="770" width="340" height="190" rx="22" fill="#F2EFF6" stroke="#6B4BA8" stroke-width="3"/>
+<text x="1220" y="814" class="section">Website / backend</text>
+<text x="1220" y="856" class="body"><tspan x="1220" dy="0">Optional built-in Wi-Fi</tspan><tspan x="1220" dy="31">Status / unknown / timing only</tspan><tspan x="1220" dy="31">No face photos or embeddings</tspan></text>
+
+<!-- microSD card -->
+<rect x="690" y="905" width="400" height="92" rx="18" fill="#E6EEF4" stroke="#54789B" stroke-width="3"/>
+<text x="720" y="944" class="body head">microSD card inserted in Pi slot</text>
+<text x="720" y="976" class="small muted">Raspberry Pi OS + local database + WAV files</text>
+
+<!-- cable paths -->
+<path d="M460 260 H515 V420 H590" fill="none" stroke="#D89A4B" stroke-width="8" marker-end="url(#arrow-gold)"/>
+<path d="M460 548 H520 V548 H590" fill="none" stroke="#6B4BA8" stroke-width="8" marker-end="url(#arrow-violet)"/>
+<rect x="462" y="503" width="118" height="38" rx="8" fill="#FBFAF8"/><text x="468" y="529" class="small">CSI ribbon</text>
+<path d="M1110 680 H1150 V600 H1190" fill="none" stroke="#6B4BA8" stroke-width="8" marker-end="url(#arrow-violet)"/>
+<path d="M850 855 V905" fill="none" stroke="#54789B" stroke-width="8" marker-end="url(#arrow-blue)"/>
+<path d="M1110 810 H1150 V865 H1190" fill="none" stroke="#6B4BA8" stroke-width="6" stroke-dasharray="12 10" marker-end="url(#arrow-violet)"/>
+
+<text x="70" y="1025" class="small muted">Solid arrows = physical cables. Dashed arrow = optional telemetry only. Enrollment JSON is transferred separately by a caregiver.</text>
+</svg>

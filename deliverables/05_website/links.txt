@@ -1,0 +1,4 @@
+Deployment URL: https://dementia-face-memory-capstone.vercel.app
+Public GitHub repository: https://github.com/alihamdy135/dementia-face-memory-capstone
+
+Deployment status: Vercel URL recorded; a prior browser sign-in attempt returned HTTP 500. Recheck the production runtime and MongoDB Atlas connection before presenting it as a working public demo.

@@ -18,7 +18,7 @@ Known Top-1 exceeded the capstone's 80% target on this test split. Seven of 500 
 - The split used fixed seed `20261108`. Exact SHA-256 duplicates were grouped, and within-person near-duplicate images (OpenCV pHash Hamming distance ≤ 2) remained in the same split.
 - The test set contains 500 known and 700 unknown queries. The gallery contains 394 encoded templates; 6 of its 400 images failed detection or encoding.
 - The selected cosine similarity threshold was `0.57770098`; it was selected on validation with a maximum unknown FPIR constraint of 5%, then locked before test. `min_margin` was `0.02`; model version was `yunet-sface-2021dec-v1`.
-- FEI does not document capture sessions or camera/lens details. No session IDs were invented. This is a fixed-image benchmark, not an evaluation of the project's live camera protocol or Raspberry Pi 2.
+- FEI does not document capture sessions or camera/lens details. No session IDs were invented. This is a fixed-image benchmark, not an evaluation of the project's live camera protocol or Raspberry Pi 3.
 
 The threshold used by the website remains `0.45` and is marked provisional. The FEI threshold above is specific to this benchmark and must not be presented as a live-camera calibration.
 

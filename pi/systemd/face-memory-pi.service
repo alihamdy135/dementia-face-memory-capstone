@@ -1,5 +1,5 @@
 [Unit]
-Description=Offline Face Memory Assistant for Raspberry Pi 2
+Description=Offline Face Memory Assistant for Raspberry Pi 3
 After=local-fs.target
 
 [Service]

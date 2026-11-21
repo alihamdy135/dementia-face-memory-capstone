@@ -1,0 +1,3 @@
+# The local deliverable package links to licensed research data and contains local model weights.
+02_dataset/fei_original
+03_pi3_models/models/*.onnx

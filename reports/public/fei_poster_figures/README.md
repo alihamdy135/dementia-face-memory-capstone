@@ -32,7 +32,7 @@ For a poster with limited space, start with figures **01, 02, 04, and 10**. Use 
 
 ## Scope and regeneration
 
-FEI is a fixed-image benchmark. Capture sessions and camera/lens metadata were not documented by the source. Measure live camera-to-audio response separately on the project's camera and Raspberry Pi 2.
+FEI is a fixed-image benchmark. Capture sessions and camera/lens metadata were not documented by the source. Measure live camera-to-audio response separately on the project's camera and Raspberry Pi 3.
 
 The figure source is [`plot_fei_poster.py`](plot_fei_poster.py). It reads the private validation and test JSON reports plus the public aggregate summary. Keep the input reports and manifest in `private_data/`; do not commit them.
 

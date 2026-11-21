@@ -53,6 +53,6 @@ The Atlas cluster must accept connections from the Vercel runtime. Prefer a Verc
 - Create two separate accounts and confirm each account sees only its own people and memories.
 - Check person enrollment, image recognition, unauthenticated requests, and optional transcription using authorized sample images.
 - Keep Atlas backups private. The database contains biometric face embeddings and account data.
-- Treat the `0.45` website threshold as provisional until it is calibrated and evaluated with consented images from the intended camera and device. FEI fixed-image benchmark results do not establish live-camera or Raspberry Pi 2 performance.
+- Treat the `0.45` website threshold as provisional until it is calibrated and evaluated with consented images from the intended camera and device. FEI fixed-image benchmark results do not establish live-camera or Raspberry Pi 3 performance.
 
 The local application and source configuration are ready for Vercel import. This guide does not mean that a Vercel project has already been created or deployed.
