@@ -1,0 +1,238 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { ObjectId } from "mongodb";
+import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@/web/lib/auth";
+import { database } from "@/web/lib/db";
+import { MODEL_VERSION } from "@/web/lib/model-settings";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Result = {
+  status: string;
+  person: { id: string; name: string; relationship: string } | null;
+  score: number;
+  model_version: string;
+  thresholdStatus: string;
+};
+type Capture = {
+  _id: ObjectId;
+  requestId: ObjectId;
+  pairSlot: number;
+  state: "queued" | "running" | "done";
+  expiresAt: Date;
+  result?: Result;
+  enrollment?: { name: string; relationship: string; personId: ObjectId | null } | null;
+};
+type PiPerson = {
+  _id: ObjectId;
+  ownerId: ObjectId;
+  name: string;
+  relationship: string;
+  templates: Array<{ embedding: number[]; modelVersion: string; createdAt: Date; captureId?: ObjectId }>;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
+const resultStatuses = new Set(["known", "unknown", "ambiguous", "no_face", "multiple_faces", "capture_failed"]);
+
+type Pairing = { _id: string; ownerId: ObjectId; slot: number; expiresAt: Date };
+const pairingId = "shared-pi";
+const pairingSlot = () => Math.floor(Date.now() / 120000);
+const secret = () => process.env.PI_CAPTURE_TOKEN ?? "";
+const digest = (value: string) => createHash("sha256").update(value).digest();
+const matches = (left: string, right: string) => timingSafeEqual(digest(left), digest(right));
+const pairingCode = (token: string, slot: number) =>
+  createHmac("sha256", token).update(`memento-pair:${slot}`).digest("hex").slice(0, 16);
+function pairingFilter() {
+  return { _id: pairingId, expiresAt: { $gt: new Date() } };
+}
+
+export async function GET(request: NextRequest) {
+  const user = await currentUser();
+  if (!user) return json({ error: "unauthorized" }, 401);
+  if (secret().length < 32) return json({ error: "pi_capture_not_configured" }, 503);
+  const db = await database();
+  const pairing = await db.collection<Pairing>("piPairings").findOne(pairingFilter());
+  const paired = pairing?.ownerId.equals(user._id) ?? false;
+  const id = request.nextUrl.searchParams.get("id") ?? "";
+  if (!id) return json({ paired, inUse: !!pairing && !paired, expiresAt: paired ? pairing?.expiresAt : null });
+  if (!paired || !pairing) return json({ error: "pi_not_paired" }, 403);
+  if (!ObjectId.isValid(id)) return json({ error: "pi_capture_expired" }, 404);
+  const job = await db.collection<Capture>("piCaptures").findOne({
+    _id: user._id, pairSlot: pairing.slot, requestId: new ObjectId(id), expiresAt: { $gt: new Date() },
+  });
+  if (!job) return json({ error: "pi_capture_expired" }, 404);
+  return json({ state: job.state, result: job.result ?? null });
+}
+
+export async function POST(request: NextRequest) {
+  const token = secret();
+  if (token.length < 32) return json({ error: "pi_capture_not_configured" }, 503);
+  const authorization = request.headers.get("authorization");
+  if (!authorization) {
+    const user = await currentUser();
+    if (!user) return json({ error: "unauthorized" }, 401);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== request.nextUrl.origin) return json({ error: "unauthorized" }, 403);
+    const input = await request.json().catch(() => null) as {
+      mode?: string; code?: string; name?: string; relationship?: string; personId?: string;
+    } | null;
+    const db = await database();
+    const pairings = db.collection<Pairing>("piPairings");
+    if (input?.mode === "pair") {
+      const code = typeof input.code === "string" ? input.code.trim().toLowerCase() : "";
+      const slot = [pairingSlot(), pairingSlot() - 1].find((candidate) => matches(code, pairingCode(token, candidate)));
+      if (slot === undefined) return json({ error: "pi_invalid_pairing_code" }, 400);
+      const now = new Date();
+      try {
+        await pairings.updateOne({
+          _id: pairingId, slot: { $lt: slot }, expiresAt: { $lte: now },
+        }, { $set: { ownerId: user._id, slot, expiresAt: new Date(now.getTime() + 15 * 60 * 1000) } },
+        { upsert: true });
+      } catch (error) {
+        if ((error as { code?: number }).code === 11000) return json({ error: "pi_pairing_in_use_or_used" }, 409);
+        throw error;
+      }
+      return json({ paired: true });
+    }
+    if (input?.mode === "unpair") {
+      await pairings.updateOne({ ...pairingFilter(), ownerId: user._id }, { $set: { expiresAt: new Date() } });
+      return json({ paired: false });
+    }
+    const pairing = await pairings.findOne({ ...pairingFilter(), ownerId: user._id });
+    if (!pairing) return json({ error: "pi_not_paired" }, 403);
+    let enrollment: Capture["enrollment"] = null;
+    if (input?.mode === "enroll") {
+      const name = typeof input.name === "string" ? input.name.trim() : "";
+      const relationship = typeof input.relationship === "string" ? input.relationship.trim() : "";
+      if (!name || !relationship || name.length > 80 || relationship.length > 80) {
+        return json({ error: "name_and_relationship_required" }, 400);
+      }
+      if (input.personId != null && (typeof input.personId !== "string" || !ObjectId.isValid(input.personId))) {
+        return json({ error: "not_found" }, 404);
+      }
+      enrollment = { name, relationship, personId: input.personId ? new ObjectId(input.personId) : null };
+    } else if (input?.mode && input.mode !== "recognize") {
+      return json({ error: "invalid_capture_request" }, 400);
+    }
+    const jobs = db.collection<Capture>("piCaptures");
+    const requestId = new ObjectId();
+    const now = new Date();
+    try {
+      await jobs.updateOne({
+        _id: user._id, $or: [{ state: "done" }, { expiresAt: { $lte: now } }, { pairSlot: { $ne: pairing.slot } }],
+      }, {
+        $set: { requestId, pairSlot: pairing.slot, state: "queued", enrollment, expiresAt: new Date(now.getTime() + 15000) },
+        $unset: { result: "" },
+      }, { upsert: true });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return json({ error: "pi_capture_busy" }, 409);
+      throw error;
+    }
+    return json({ id: requestId.toHexString() }, 202);
+  }
+
+  if (!matches(authorization, `Bearer ${token}`)) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  const body = await request.json().catch(() => null) as {
+    action?: string; id?: string; status?: string; personId?: string; score?: number;
+    embedding?: unknown; modelVersion?: string;
+  } | null;
+  const db = await database();
+  const jobs = db.collection<Capture>("piCaptures");
+  const now = new Date();
+  const slot = pairingSlot();
+  const pairing = await db.collection<Pairing>("piPairings").findOne(pairingFilter());
+  if (!pairing) return body?.action === "claim" ? json({ id: null, slot, paired: false }) : json({ error: "pi_capture_expired" }, 404);
+  const { ownerId } = pairing;
+  if (body?.action === "claim") {
+    const job = await jobs.findOneAndUpdate(
+      { _id: ownerId, pairSlot: pairing.slot, state: "queued", expiresAt: { $gt: now } },
+      { $set: { state: "running", expiresAt: new Date(now.getTime() + 25000) } },
+      { returnDocument: "after" },
+    );
+    if (!job) return json({ id: null, slot, paired: true });
+    const id = job.requestId.toHexString();
+    if (job.enrollment) return json({ id, slot, paired: true, mode: "enroll" });
+    const people = await db.collection<PiPerson>("people").find({ ownerId: ownerId }, {
+      projection: { name: 1, relationship: 1, templates: 1 },
+    }).toArray();
+    return json({
+      id, slot, paired: true, mode: "recognize", people: people.map((person) => ({
+        id: person._id.toHexString(), name: person.name, relationship: person.relationship,
+        templates: (person.templates ?? []).filter((template) => template.modelVersion === MODEL_VERSION)
+          .map((template) => template.embedding),
+      })).filter((person) => person.templates.length > 0),
+    });
+  }
+  if (body?.action !== "finish" || typeof body.id !== "string" || !ObjectId.isValid(body.id)
+      || typeof body.status !== "string" || !(resultStatuses.has(body.status) || body.status === "enrolled")) {
+    return json({ error: "invalid_capture_result" }, 400);
+  }
+  const requestId = new ObjectId(body.id);
+  const filter = { _id: ownerId, pairSlot: pairing.slot, requestId, state: "running" as const, expiresAt: { $gt: now } };
+  const job = await jobs.findOne(filter);
+  if (!job) return json({ error: "pi_capture_expired" }, 404);
+  if (job.enrollment) {
+    let status = body.status;
+    let person = null;
+    if (status === "enrolled") {
+      const { embedding, modelVersion } = body;
+      if (modelVersion !== MODEL_VERSION || !Array.isArray(embedding) || embedding.length !== 128
+          || !embedding.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1.01)
+          || Math.abs(embedding.reduce((sum, value) => sum + value * value, 0) - 1) > 0.02) {
+        status = "capture_failed";
+      } else {
+        const { name, relationship, personId } = job.enrollment;
+        const id = personId ?? requestId;
+        const people = db.collection<PiPerson>("people");
+        const template = { embedding, modelVersion: MODEL_VERSION, createdAt: now, captureId: requestId };
+        if (personId) {
+          const updated = await people.updateOne({
+            _id: id, ownerId: ownerId,
+            templates: { $not: { $elemMatch: { $or: [
+              { captureId: requestId }, { modelVersion: { $ne: MODEL_VERSION } },
+            ] } } },
+          }, { $push: { templates: template }, $set: { name, relationship, updatedAt: now } });
+          if (!updated.matchedCount && !await people.findOne({
+            _id: id, ownerId: ownerId, "templates.captureId": requestId,
+          }, { projection: { _id: 1 } })) status = "pi_enrollment_unavailable";
+        } else {
+          await people.updateOne({ _id: id, ownerId: ownerId }, { $setOnInsert: {
+            ownerId: ownerId, name, relationship, templates: [template], createdAt: now, updatedAt: now,
+          } }, { upsert: true });
+        }
+        if (status === "enrolled") person = { id: id.toHexString(), name, relationship };
+      }
+    } else if (!["no_face", "multiple_faces", "capture_failed"].includes(status)) status = "capture_failed";
+    const updated = await jobs.updateOne(filter, { $set: {
+      state: "done", result: { status, person, score: 0, model_version: MODEL_VERSION, thresholdStatus: "" },
+      expiresAt: new Date(now.getTime() + 60000),
+    } });
+    return updated.matchedCount ? json({ ok: true }) : json({ error: "pi_capture_expired" }, 404);
+  }
+  if (body.status === "enrolled") return json({ error: "invalid_capture_result" }, 400);
+  const row = body.status === "known" && typeof body.personId === "string" && ObjectId.isValid(body.personId)
+    ? await db.collection("people").findOne({ _id: new ObjectId(body.personId), ownerId: ownerId },
+      { projection: { name: 1, relationship: 1 } })
+    : null;
+  const person = row ? { id: row._id.toHexString(), name: String(row.name), relationship: String(row.relationship) } : null;
+  const status = body.status === "known" && !person ? "unknown" : body.status;
+  const score = typeof body.score === "number" && Number.isFinite(body.score)
+    ? Math.max(-1, Math.min(1, body.score)) : 0;
+  const result = { status, person, score, model_version: MODEL_VERSION, thresholdStatus: "provisional_not_calibrated" };
+  if (status !== "capture_failed") {
+    await db.collection("recognitions").updateOne({ _id: requestId }, { $setOnInsert: {
+      ownerId: ownerId, personId: person ? new ObjectId(person.id) : null,
+      personName: person?.name ?? null, status, score, modelVersion: MODEL_VERSION,
+      thresholdStatus: result.thresholdStatus, source: "raspberry_pi", createdAt: now,
+    } }, { upsert: true });
+  }
+  const updated = await jobs.updateOne(filter, {
+    $set: { state: "done", result, expiresAt: new Date(now.getTime() + 60000) },
+  });
+  return updated.matchedCount ? json({ ok: true }) : json({ error: "pi_capture_expired" }, 404);
+}

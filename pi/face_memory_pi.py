@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
+import hmac
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import time
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import uuid
 
@@ -166,7 +168,30 @@ def announce(person_id: str, people: dict[str, dict[str, str]], audio_dir: Path,
         return False
 
 
-def run_frame(frame, encoder, matcher, gallery, people, audio_dir, latencies, last_audio, cooldown):
+def speak_result(status, person=None, wav=None):
+    message = {
+        "unknown": "I do not recognize this person.",
+        "ambiguous": "I am not sure who this is.",
+        "multiple_faces": "Please point the camera at one person.",
+        "no_face": "No face detected.",
+    }.get(status, "I could not identify this person.")
+    if person is not None:
+        message = f"{person['name']}. Relationship: {person['relationship']}."
+    if wav is not None and wav.is_file():
+        try:
+            subprocess.run(["aplay", "-q", str(wav)], check=True)
+            return True
+        except (OSError, subprocess.CalledProcessError):
+            print("Could not play the saved reminder. Trying synthesized speech.", file=sys.stderr)
+    try:
+        subprocess.run(["espeak-ng", "--stdin"], input=message.encode("utf-8"), check=True)
+        return True
+    except (OSError, subprocess.CalledProcessError):
+        print("Could not speak the result. Check the audio output and espeak-ng.", file=sys.stderr)
+        return False
+
+
+def run_frame(frame, encoder, matcher, gallery, people, audio_dir, latencies, last_audio, cooldown, *, website_result=None):
     start = time.perf_counter()
     try:
         vector = encoder.encode_frame(frame)
@@ -174,15 +199,36 @@ def run_frame(frame, encoder, matcher, gallery, people, audio_dir, latencies, la
         elapsed = (time.perf_counter() - start) * 1000
         if matched.status == "identified" and matched.person_id in people:
             pid = str(matched.person_id)
-            if announce(pid, people, audio_dir, time.monotonic(), last_audio, cooldown):
+            if website_result is not None:
+                person = people[pid]
+                print(f"{person['name']} · {person['relationship']}", flush=True)
+                website_result.update(personId=pid, score=matched.score)
+                spoken = speak_result("known", person, audio_dir / f"{pid}.wav")
+            else:
+                spoken = announce(pid, people, audio_dir, time.monotonic(), last_audio, cooldown)
+            if spoken:
                 latencies.append(elapsed)
             print(f"known score={matched.score:.3f} margin={matched.score-matched.second_score:.3f} response_ms={elapsed:.1f}")
             return "known", elapsed
         print(f"{matched.status} response_ms={elapsed:.1f}")
+        if website_result is not None:
+            website_result["score"] = matched.score
+            speak_result(matched.status)
         return matched.status, elapsed
     except (NoFaceError, MultipleFacesError) as error:
-        print("no_face" if isinstance(error, NoFaceError) else "multiple_faces")
-        return "no_face" if isinstance(error, NoFaceError) else "multiple_faces", None
+        status = "no_face" if isinstance(error, NoFaceError) else "multiple_faces"
+        print(status)
+        if website_result is not None:
+            speak_result(status)
+        return status, None
+
+
+def request_website_capture(url, token, payload):
+    request = Request(url, data=json.dumps(payload).encode("utf-8"),
+                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+                      method="POST")
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
 
 
 def main() -> int:
@@ -191,17 +237,27 @@ def main() -> int:
     source.add_argument("--image", type=Path, help="Local test image (one frame)")
     source.add_argument("--video", type=Path, help="Local test video")
     source.add_argument("--camera", action="store_true", help="Use Picamera2 CSI camera")
+    parser.add_argument("--website", action="store_true", help="With --camera, wait for capture requests from the website")
     parser.add_argument("--import-person", type=Path, action="append", default=[], help="Import one downloaded private person export")
     parser.add_argument("--db", type=Path, default=DB_PATH)
     parser.add_argument("--audio-dir", type=Path, default=AUDIO_DIR)
     parser.add_argument("--scan-interval", type=float, default=1.0)
     parser.add_argument("--cooldown", type=float, default=12.0)
     args = parser.parse_args()
+    if args.website and not args.camera:
+        parser.error("--website requires --camera")
+    if args.website:
+        site = os.environ.get("FACE_MEMORY_SYNC_URL", "").rstrip("/")
+        token = os.environ.get("PI_CAPTURE_TOKEN", "")
+        parsed_site = urlsplit(site)
+        if (parsed_site.scheme != "https" or not parsed_site.hostname or parsed_site.path
+                or parsed_site.query or parsed_site.fragment or len(token) < 32):
+            parser.error("website capture requires an HTTPS FACE_MEMORY_SYNC_URL and a PI_CAPTURE_TOKEN")
     store = PiStore(args.db)
     for export_path in args.import_person:
         store.import_person(json.loads(export_path.read_text(encoding="utf-8")))
     gallery, people = store.gallery()
-    if not gallery:
+    if not gallery and not args.website:
         print("No compatible face templates are installed. Export a selected person from the website first.", file=sys.stderr)
         return 2
     model_dir = Path(os.environ.get("FACE_MEMORY_MODEL_DIR", ROOT / "face_memory_system/models"))
@@ -243,11 +299,58 @@ def main() -> int:
         else:
             from picamera2 import Picamera2
             import cv2
-            camera = Picamera2()
-            camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
-            camera.start()
-            try:
+            with Picamera2() as camera:
+                camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
+                camera.start()
+                if args.website:
+                    capture_url = site + "/api/pi-capture"
+                    print("Ready. Sign in on the website and enter the pairing code shown here.", flush=True)
+                    displayed_slot = None
                 while True:
+                    if args.website:
+                        try:
+                            job = request_website_capture(capture_url, token, {"action": "claim"})
+                        except (OSError, ValueError) as error:
+                            print(f"Website capture connection failed: {error}", file=sys.stderr)
+                            time.sleep(3)
+                            continue
+                        slot = job.get("slot")
+                        if not job.get("paired") and isinstance(slot, int) and slot != displayed_slot:
+                            code = hmac.digest(token.encode("utf-8"), f"memento-pair:{slot}".encode("ascii"), "sha256").hex()[:16]
+                            print(f"Pairing code: {code}", flush=True)
+                            displayed_slot = slot
+                        if not job.get("id"):
+                            time.sleep(1 if job.get("paired") else 5)
+                            continue
+                        result = {"action": "finish", "id": job["id"]}
+                        try:
+                            # Picamera2 names RGB888 by integer order; its array is BGR for OpenCV.
+                            frame = camera.capture_array()
+                            if job.get("mode") == "enroll":
+                                try:
+                                    result.update(embedding=list(map(float, encoder.encode_frame(frame))),
+                                                  modelVersion=MODEL_VERSION)
+                                    status = "enrolled"
+                                except NoFaceError:
+                                    status = "no_face"
+                                except MultipleFacesError:
+                                    status = "multiple_faces"
+                            else:
+                                profiles = job.get("people", [])
+                                live_gallery = {profile["id"]: profile["templates"] for profile in profiles}
+                                live_people = {profile["id"]: profile for profile in profiles}
+                                status, _ = run_frame(frame, encoder, matcher, live_gallery, live_people,
+                                                      args.audio_dir, latencies, last_audio, args.cooldown,
+                                                      website_result=result)
+                        except (RuntimeError, OSError, cv2.error, TypeError, ValueError, KeyError) as error:
+                            print(f"Capture failed: {type(error).__name__}", file=sys.stderr)
+                            status = "capture_failed"
+                        result["status"] = status
+                        try:
+                            request_website_capture(capture_url, token, result)
+                        except (OSError, ValueError) as error:
+                            print(f"Could not report website capture: {error}", file=sys.stderr)
+                        continue
                     started = time.monotonic()
                     rgb = camera.capture_array()
                     status, response = run_frame(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), encoder, matcher, gallery, people,
@@ -256,10 +359,6 @@ def main() -> int:
                         store.enqueue("recognition", status, response)
                     store.upload_queue()
                     time.sleep(max(0.0, args.scan_interval - (time.monotonic() - started)))
-            except KeyboardInterrupt:
-                pass
-            finally:
-                camera.stop()
     except KeyboardInterrupt:
         pass
     print("Pi hardware status: PENDING — test this flow on the Raspberry Pi 3 before reporting hardware results.")

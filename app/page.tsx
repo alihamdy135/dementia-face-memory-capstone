@@ -30,6 +30,15 @@ function errorLabel(code: string) {
     transcription_unavailable: "Local Arabic transcription is unavailable. See the Whisper setup guide.",
     transcription_failed: "We could not transcribe this audio. Try a shorter, clearer recording.",
     model_version_mismatch_re_enroll_required: "These face templates use an older model. Add new photos for this person.",
+    pi_capture_not_configured: "The shared Raspberry Pi is not set up yet.",
+    pi_not_paired: "Pair with the Raspberry Pi before using its camera.",
+    pi_invalid_pairing_code: "Enter the current code shown by the Raspberry Pi.",
+    pi_pairing_in_use_or_used: "The Pi is in use or that code was already used. Disconnect the previous account and use a fresh code.",
+    pi_capture_busy: "A Pi capture is already in progress.",
+    pi_capture_expired: "The Pi did not respond in time. Check its connection and try again.",
+    capture_failed: "The Pi could not capture or process the frame.",
+    name_and_relationship_required: "Enter the person’s name and relationship first.",
+    pi_enrollment_unavailable: "This profile could not accept the template. Check that it still exists and uses the current model.",
   };
   return labels[code] ?? code.replaceAll("_", " ");
 }
@@ -108,6 +117,9 @@ export default function Home() {
   const [page, setPage] = useState("home");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [piPaired, setPiPaired] = useState(false);
+  const [piInUse, setPiInUse] = useState(false);
+  const [piCode, setPiCode] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -117,16 +129,12 @@ export default function Home() {
   const [photoResults, setPhotoResults] = useState<Array<{ name: string; accepted: boolean; reason?: string }>>([]);
   const [editing, setEditing] = useState<Person | null>(null);
   const [result, setResult] = useState<Recognition | null>(null);
-  const [cameraError, setCameraError] = useState("");
-  const [cameraActive, setCameraActive] = useState(false);
   const [confirmedPerson, setConfirmedPerson] = useState<{ id: string; name: string; relationship: string } | null>(null);
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [selectedPerson, setSelectedPerson] = useState("");
   const [selectedMemories, setSelectedMemories] = useState<Memory[]>([]);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const cameraRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
@@ -141,8 +149,23 @@ export default function Home() {
 
   useEffect(() => { void loadWorkspace(); }, [loadWorkspace]);
 
+  useEffect(() => {
+    if (!user || (page !== "people" && page !== "recognize")) return;
+    let cancelled = false;
+    async function refreshPairing() {
+      try {
+        const state = await api<{ paired: boolean; inUse: boolean }>("/api/pi-capture");
+        if (!cancelled) { setPiPaired(state.paired); setPiInUse(state.inUse); }
+      } catch {
+        if (!cancelled) { setPiPaired(false); setPiInUse(false); }
+      }
+    }
+    void refreshPairing();
+    const timer = window.setInterval(() => void refreshPairing(), 15000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [user, page]);
+
   useEffect(() => () => {
-    cameraRef.current?.getTracks().forEach((track) => track.stop());
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }, []);
 
@@ -203,27 +226,72 @@ export default function Home() {
     } finally { setBusy(false); }
   }
 
-  async function startCamera() {
-    setCameraError("");
+  async function changePiPairing(mode: "pair" | "unpair") {
+    if (busy || recording) return;
+    setBusy(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-      cameraRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
-      setCameraActive(true);
-    } catch { setCameraError("Camera access was denied or no camera is available. You can upload a photo instead."); }
+      const state = await api<{ paired: boolean }>("/api/pi-capture", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode, code: piCode }), signal: AbortSignal.timeout(8000),
+      });
+      setPiPaired(state.paired); setPiInUse(false); setPiCode("");
+      setNotice(state.paired ? "Raspberry Pi paired for 15 minutes." : "Raspberry Pi disconnected.");
+    } catch (error) {
+      setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error"));
+    } finally { setBusy(false); }
   }
 
-  function stopCamera() {
-    cameraRef.current?.getTracks().forEach((track) => track.stop());
-    cameraRef.current = null; setCameraActive(false);
+  async function requestPiCapture(request: {
+    mode: "recognize" | "enroll"; name?: string; relationship?: string; personId?: string;
+  }) {
+    const { id } = await api<{ id: string }>("/api/pi-capture", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(8000),
+    });
+    const deadline = Date.now() + 42000;
+    while (Date.now() < deadline) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 1000));
+      const { result } = await api<{ result: Recognition | null }>(
+        `/api/pi-capture?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8000) },
+      );
+      if (result) return result;
+    }
+    throw new Error("pi_capture_expired");
   }
 
-  async function captureFrame() {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) { setCameraError("Wait until the camera preview appears."); return; }
-    const canvas = document.createElement("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    canvas.getContext("2d")?.drawImage(video, 0, 0);
-    canvas.toBlob((blob) => { if (blob) void recognizeImage(blob, "camera-frame.jpg"); }, "image/jpeg", 0.9);
+  async function captureWithPi() {
+    if (busy || recording) return;
+    setBusy(true); setResult(null); setConfirmedPerson(null); setConsent(false); setTranscript("");
+    setNotice("Waiting for the Raspberry Pi…");
+    try {
+      setResult(await requestPiCapture({ mode: "recognize" }));
+      setNotice("");
+      await refreshData();
+    } catch (error) {
+      setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error"));
+    } finally { setBusy(false); }
+  }
+
+  async function enrollWithPi() {
+    if (busy || recording || photoFiles.length) return;
+    if (!personName.trim() || !relationship.trim()) {
+      setNotice(errorLabel("name_and_relationship_required"));
+      return;
+    }
+    setBusy(true); setPhotoResults([]); setNotice("Waiting for the Raspberry Pi camera…");
+    try {
+      const enrolled = await requestPiCapture({
+        mode: "enroll", name: personName, relationship, personId: editing?.id,
+      });
+      if (enrolled.status !== "enrolled") throw new Error(enrolled.status);
+      setEditing(null); setPersonName(""); setRelationship("");
+      await refreshData();
+      setNotice("Raspberry Pi capture saved to the person’s profile.");
+    } catch (error) {
+      setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error"));
+    } finally { setBusy(false); }
   }
 
   async function confirmRecognition() {
@@ -270,7 +338,13 @@ export default function Home() {
   }
 
   async function logout() {
-    await api("/api/auth/logout", { method: "POST" }); setUser(null); setData(emptyData); setPage("home"); stopCamera();
+    if (piPaired) {
+      await api("/api/pi-capture", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "unpair" }), signal: AbortSignal.timeout(4000),
+      }).catch(() => undefined);
+    }
+    setPiPaired(false); setPiInUse(false); setPiCode("");
+    await api("/api/auth/logout", { method: "POST" }); setUser(null); setData(emptyData); setPage("home");
   }
 
   async function exportPerson(person: Person) {
@@ -282,6 +356,17 @@ export default function Home() {
       setNotice("Private profile downloaded for your Raspberry Pi.");
     } catch (error) { setNotice(errorLabel(error instanceof Error ? error.message : "export_failed")); }
   }
+
+  const piPairing = <section className="stack-form" aria-label="Raspberry Pi pairing">
+    {piPaired ? <button type="button" className="button quiet" disabled={busy || recording}
+      onClick={() => void changePiPairing("unpair")}>Disconnect Raspberry Pi</button> : <>
+      <label>Raspberry Pi pairing code<input value={piCode} maxLength={16} autoComplete="off"
+        spellCheck={false} onChange={(event) => setPiCode(event.target.value)} /></label>
+      {piInUse && <small>The Raspberry Pi is paired with another account.</small>}
+      <button type="button" className="button secondary" disabled={busy || recording || !/^[a-f0-9]{16}$/i.test(piCode.trim())}
+        onClick={() => void changePiPairing("pair")}>Pair Raspberry Pi</button>
+    </>}
+  </section>;
 
   if (!user) return <main className="auth-screen">
     <section className="auth-copy">
@@ -323,7 +408,7 @@ export default function Home() {
     <aside className="sidebar">
       <Brand />
       <div className="side-caption">WORKSPACE</div>
-      <nav aria-label="Main navigation">{menu.map((item) => <button key={item.id} className={`nav-item ${page === item.id ? "active" : ""}`} aria-current={page === item.id ? "page" : undefined} onClick={() => { setPage(item.id); setNotice(""); if (item.id !== "recognize") stopCamera(); }}><Icon name={item.icon} />{item.label}{item.id === "people" && <span className="nav-count">{data.people.length}</span>}</button>)}</nav>
+      <nav aria-label="Main navigation">{menu.map((item) => <button key={item.id} className={`nav-item ${page === item.id ? "active" : ""}`} aria-current={page === item.id ? "page" : undefined} onClick={() => { setPage(item.id); setNotice(""); }}><Icon name={item.icon} />{item.label}{item.id === "people" && <span className="nav-count">{data.people.length}</span>}</button>)}</nav>
       <div className="sidebar-bottom">
         <div className="privacy-card"><div className="privacy-icon"><Icon name="shield" /></div><strong>Private by design</strong><p>Face templates are stored locally for your account.</p></div>
         <div className="user-row"><div className="avatar">{user.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>Your account</strong><span>{user}</span></div><button className="icon-button" aria-label="Sign out" onClick={() => void logout()}><Icon name="logout" /></button></div>
@@ -341,12 +426,12 @@ export default function Home() {
         <section className="safety-strip"><div className="safety-mark"><Icon name="shield" /></div><div><strong>Relationships are added by you</strong><p>The model matches faces to saved profiles and flags uncertain matches for you to review.</p></div><span className="safety-badge">Private workspace</span></section>
       </section>}
 
-      {page === "people" && <section className="people-layout"><div className="panel person-form-panel"><div className="panel-heading"><div><span className="eyebrow">PROFILE DETAILS</span><h2>{editing ? "Edit profile" : "Add someone"}</h2></div>{editing && <button className="icon-button" aria-label="Cancel editing" onClick={() => { setEditing(null); setPersonName(""); setRelationship(""); }}><Icon name="close" /></button>}</div><p className="muted">Each photo is processed in memory and checked for one clear face.</p><form className="stack-form person-form" onSubmit={submitPerson}><label>Name<input required maxLength={80} dir="auto" value={personName} onChange={(event) => setPersonName(event.target.value)} placeholder="e.g. Maria" /></label><label>Relationship<input required maxLength={80} dir="auto" value={relationship} onChange={(event) => setRelationship(event.target.value)} placeholder="e.g. Mother" /></label><label className="upload-box"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose face photos</strong><small>1–8 photos · JPG, PNG, or WebP · One face per photo</small></span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { setPhotoFiles(Array.from(event.target.files ?? [])); setPhotoResults([]); event.target.value = ""; }} /></label>{photoFiles.length > 0 && <div className="selected-files">{photoFiles.map((file) => <span key={`${file.name}-${file.lastModified}`}>{file.name}</span>)}</div>}{photoResults.length > 0 && <div className="photo-results" aria-live="polite">{photoResults.map((item, index) => <div className="photo-result" key={`${item.name}-${index}`}><span className={item.accepted ? "accepted-mark" : "rejected-mark"}>{item.accepted ? "✓" : "×"}</span><span>{item.name}</span><strong>{item.accepted ? "Accepted" : `Rejected · ${errorLabel(item.reason ?? "invalid_image")}`}</strong></div>)}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Processing…" : editing ? "Save profile" : "Add person"}<Icon name="arrow" /></button></form><div className="privacy-inline"><Icon name="shield" /><span>Only face templates are saved. Original photos and file paths are discarded.</span></div></div>
+      {page === "people" && <section className="people-layout"><div className="panel person-form-panel"><div className="panel-heading"><div><span className="eyebrow">PROFILE DETAILS</span><h2>{editing ? "Edit profile" : "Add someone"}</h2></div>{editing && <button className="icon-button" aria-label="Cancel editing" onClick={() => { setEditing(null); setPersonName(""); setRelationship(""); }}><Icon name="close" /></button>}</div><p className="muted">Each photo is processed in memory and checked for one clear face.</p>{piPairing}<form className="stack-form person-form" onSubmit={submitPerson}><label>Name<input required maxLength={80} dir="auto" value={personName} onChange={(event) => setPersonName(event.target.value)} placeholder="e.g. Maria" /></label><label>Relationship<input required maxLength={80} dir="auto" value={relationship} onChange={(event) => setRelationship(event.target.value)} placeholder="e.g. Mother" /></label><button className="button secondary wide" type="button" disabled={!piPaired || busy || recording || photoFiles.length > 0} onClick={() => void enrollWithPi()}><Icon name="camera" /> Capture and save with Raspberry Pi</button><label className="upload-box"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose face photos</strong><small>1–8 photos · JPG, PNG, or WebP · One face per photo</small></span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { setPhotoFiles(Array.from(event.target.files ?? [])); setPhotoResults([]); event.target.value = ""; }} /></label>{photoFiles.length > 0 && <div className="selected-files">{photoFiles.map((file) => <span key={`${file.name}-${file.lastModified}`}>{file.name}</span>)}</div>}{photoResults.length > 0 && <div className="photo-results" aria-live="polite">{photoResults.map((item, index) => <div className="photo-result" key={`${item.name}-${index}`}><span className={item.accepted ? "accepted-mark" : "rejected-mark"}>{item.accepted ? "✓" : "×"}</span><span>{item.name}</span><strong>{item.accepted ? "Accepted" : `Rejected · ${errorLabel(item.reason ?? "invalid_image")}`}</strong></div>)}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Processing…" : editing ? "Save profile" : "Add person"}<Icon name="arrow" /></button></form><div className="privacy-inline"><Icon name="shield" /><span>Only face templates are saved. Original photos and file paths are discarded.</span></div></div>
         <div className="people-list-area"><div className="section-title-row"><div><span className="eyebrow">PEOPLE DIRECTORY</span><h2>{data.people.length} people</h2></div><span className="tiny-counter">Private to you</span></div>{data.people.length ? <div className="people-cards">{data.people.map((person, index) => <article className="person-card" key={person.id}><div className="person-card-head"><span className={`person-avatar large tone-${index % 4}`}>{person.name.slice(0, 1)}</span><div className="person-main"><h3>{person.name}</h3><span>{person.relationship}</span></div><span className="photo-chip">{person.photoCount} templates</span></div><p className="person-description">{person.photoCount ? "Ready for recognition." : "Add a face photo to enable recognition."}</p><div className="person-actions"><button className="text-button" onClick={() => void openMemories(person)}>Conversations</button><button className="text-button" onClick={() => void exportPerson(person)}><Icon name="download" /> Export for Pi</button><button className="text-button" onClick={() => { setEditing(person); setPersonName(person.name); setRelationship(person.relationship); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</button><button className="text-button danger-text" onClick={() => void deletePerson(person)}>Delete</button></div></article>)}</div> : <div className="empty-state list-empty"><div className="empty-illustration"><Icon name="people" /></div><strong>No saved people yet</strong><span>Add a name, a relationship, and at least one clear photo.</span></div>}
           {selectedPerson && <section className="panel selected-memories"><div className="panel-heading"><div><span className="eyebrow">PERSONAL HISTORY</span><h2>{data.people.find((person) => person.id === selectedPerson)?.name}</h2></div><button className="icon-button" aria-label="Close history" onClick={() => setSelectedPerson("")}><Icon name="close" /></button></div>{selectedMemories.length ? selectedMemories.map((memory) => <p className="memory-row" key={memory.id}>{memory.content}<small>{new Date(memory.createdAt).toLocaleString("en-GB")}</small></p>) : <p className="muted">No conversations saved for this person yet.</p>}</section>}
         </div></section>}
 
-      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div><p className="muted">Start the camera, then select Recognize to capture one frame. You can also upload a photo.</p><div className={`camera-stage ${cameraActive ? "live" : ""}`}><video ref={videoRef} autoPlay muted playsInline aria-label="Camera preview" />{!cameraActive && <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>Camera preview</strong><span>Select Start camera when you’re ready.</span></div>}<div className="frame-corners"><i /><i /><i /><i /></div></div>{cameraError && <p className="inline-error" role="alert">{cameraError}</p>}<div className="camera-actions">{!cameraActive ? <button className="button secondary" onClick={() => void startCamera()}><Icon name="camera" /> Start camera</button> : <><button className="button primary" disabled={busy} onClick={() => void captureFrame()}>{busy ? "Recognizing…" : "Recognize"}<Icon name="arrow" /></button><button className="button quiet" onClick={stopCamera}>Stop camera</button></>}</div><div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
+      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div><p className="muted">Point the Raspberry Pi camera at one person, then select Recognize with Raspberry Pi.</p>{piPairing}<div className="camera-actions"><button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button></div><div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
           {result && <div className={`result-card result-${result.status}`} role="status"><span className="result-symbol">{result.status === "known" ? "✓" : result.status === "unknown" ? "?" : "!"}</span><div className="result-copy"><span className="eyebrow">Recognition result</span><h3>{statusLabels[result.status] ?? errorLabel(result.status)}</h3>{result.person && <><strong>{result.person.name}</strong><p>Relationship: {result.person.relationship}</p>{result.thresholdStatus === "provisional_not_calibrated" && <small className="warning-note">This workspace uses a provisional matching threshold.</small>}</>}</div>{result.person && !confirmedPerson && <button className="button secondary" onClick={() => void confirmRecognition()}>Confirm identity</button>}</div>}
           {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">Only the transcript is saved after you review and confirm it.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}

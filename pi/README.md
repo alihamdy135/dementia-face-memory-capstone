@@ -82,6 +82,21 @@ rpicam-hello --list-cameras
 
 The Pi takes a frame, detects one face, creates an SFace embedding, compares it with the local gallery, and plays the WAV named for the matched person. The optional audio file path is `~/.local/share/face-memory/audio/<personId>.wav`. Record it with caregiver approval and test volume before the demo.
 
+## Capture from the website
+
+On the Recognize screen, select **Recognize with Raspberry Pi**. The Raspberry Pi waits for a request, takes one frame with the CSI camera, matches it locally and speaks the result through the Pi audio output. It returns the recognition result to the signed-in owner's website history. The photo stays in memory on the Pi. In **People**, enter the name and relationship, then select **Capture and save with Raspberry Pi**. The Pi generates a face template from one clear face and sends only that template. The next website-triggered recognition uses the updated profiles for that account. This mode uses the existing camera and earphones or a powered speaker.
+
+1. Set the same randomly generated `PI_CAPTURE_TOKEN` of at least 32 characters on the Next.js server and in the device's private environment. Set `FACE_MEMORY_SYNC_URL` on the Pi to the HTTPS website origin.
+2. Install the Pi dependencies from this guide and `espeak-ng`, then start the runner from its checkout with the private environment loaded.
+3. Open **Recognize** or **People** while signed in. Copy the short-lived code from the Pi terminal and choose **Pair Raspberry Pi**. Any account can pair when the Pi is free. The pairing lasts 15 minutes. Select **Disconnect Raspberry Pi** when done so another account can use a fresh code. Website mode uses the paired account's enrolled templates. Manual exports are only needed for offline recognition.
+
+```bash
+cd ~/face-memory
+python3 -u pi/face_memory_pi.py --camera --website
+```
+
+A known match plays the person's WAV when present, or speaks the name and relationship. Unrecognized, uncertain, or empty frames get a generic spoken response. For conversations, confirm the match in the browser and allow the microphone on the phone or computer after everyone being recorded consents. A working transcription service is required to save a reviewed transcript.
+
 ## Validate the 2-second requirement
 
 Run at least 30 trials on the actual Pi 3, with the final camera, battery, speaker, distance, lighting, and enrolled gallery. The current `response_ms` log starts after the camera frame is captured and stops after matching, before the `aplay` process is launched; it does not measure camera-capture time or actual acoustic onset. To verify the capstone requirement, add a capture-start marker and measure the first audible reminder (for example, with a microphone/loopback timestamp), then report p95 and maximum from that full end-to-end CSV. Maximum must be <= 2 seconds. Keep the runtime JSON/CSV as component evidence, not as full camera-to-audio proof. Do not use the laptop CPU chart as Pi proof.
