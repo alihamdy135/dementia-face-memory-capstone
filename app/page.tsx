@@ -69,7 +69,7 @@ function Icon({ name }: { name: string }) {
 }
 
 function Brand() {
-  return <div className="brand-mark"><span className="brand-icon"><Icon name="focus" /></span><span>Memento</span></div>;
+  return <div className="brand-mark"><span className="brand-icon"><Icon name="focus" /></span><span>Memora</span></div>;
 }
 
 function MemoryArt() {
@@ -391,12 +391,13 @@ export default function Home() {
         </form>
         {notice && <p className="notice" role="status">{notice}</p>}
         <div className="auth-switch">
-          <span>{authMode === "register" ? "Already have an account?" : "New to Memento?"}</span>
+          <span>{authMode === "register" ? "Already have an account?" : "New to Memora?"}</span>
           <button className="text-button auth-toggle" onClick={() => { setAuthMode(authMode === "register" ? "login" : "register"); setNotice(""); }}>
             {authMode === "register" ? "Sign in" : "Create an account"}
           </button>
         </div>
         <p className="auth-foot"><Icon name="shield" /> Your space starts empty and stays private to your account.</p>
+        <a className="project-link" href="/project">Explore the hardware and model workflow</a>
       </div>
     </section>
   </main>;
@@ -415,7 +416,7 @@ export default function Home() {
       </div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div><div className="breadcrumb">Memento <span>/</span> {title}</div><h1>{title}</h1></div><div className="top-actions"><div className="local-pill"><i /> Local workspace</div><button className="icon-button mobile-sign-out" aria-label="Sign out" onClick={() => void logout()}><Icon name="logout" /></button><button className="button primary top-add" onClick={() => { setPage("people"); setEditing(null); setPersonName(""); setRelationship(""); }}><Icon name="plus" /> Add person</button></div></header>
+      <header className="topbar"><div><div className="breadcrumb">Memora <span>/</span> {title}</div><h1>{title}</h1></div><div className="top-actions"><div className="local-pill"><i /> Local workspace</div><button className="icon-button mobile-sign-out" aria-label="Sign out" onClick={() => void logout()}><Icon name="logout" /></button><button className="button primary top-add" onClick={() => { setPage("people"); setEditing(null); setPersonName(""); setRelationship(""); }}><Icon name="plus" /> Add person</button></div></header>
       {notice && <div className="notice global-notice" role="status">{notice}<button className="notice-close" aria-label="Close" onClick={() => setNotice("")}><Icon name="close" /></button></div>}
 
       {page === "home" && <section className="content-grid">
@@ -437,7 +438,7 @@ export default function Home() {
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}
 
       {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">REVIEWED TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{data.memories.length} saved</span></div>{data.memories.length ? <div className="conversation-list">{data.memories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong><p>{item.content}</p><small>{new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small></div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No notes yet</strong><span>After confirming a match, you can record a voice note with permission.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
-      <footer className="page-footer"><span>Memento <i /> Local Capstone prototype</span><span>Face matches are suggestions. Confirm the identity before recording.</span></footer>
+      <footer className="page-footer"><span>Memora <i /> Local Capstone prototype</span><span>Face matches are suggestions. Confirm the identity before recording.</span></footer>
     </main>
   </div>;
 }

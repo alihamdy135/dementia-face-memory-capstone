@@ -1,6 +1,6 @@
 # Capstone Delivery Package
 
-This folder is the organized English-language handoff for the Memento / Dementia Face Memory capstone.
+This folder is the organized English-language handoff for the Memora / Dementia Face Memory capstone.
 
 `capstone_deliverables_public.zip` is the clean archive for sharing from GitHub. It preserves the folder layout below but excludes the FEI images and ONNX weights. The complete local folder has the 342 MB research dataset available through a local-only symlink and includes the ONNX weight files.
 

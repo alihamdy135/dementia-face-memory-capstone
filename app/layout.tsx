@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Memento | Personal Memory Assistant",
+  title: "Memora | Personal Memory Assistant",
   description: "A private space for familiar faces, relationships, and the moments you share.",
 };
 

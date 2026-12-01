@@ -1,6 +1,8 @@
-# Memento — Personal Memory Assistant
+# Memora — Personal Memory Assistant
 
-Memento is a capstone prototype that helps a caregiver identify a person from an enrolled face and recall caregiver-provided facts and conversation notes. It is not a medical device and must not be used for diagnosis, safety decisions, or unsupervised care.
+Memora is a capstone prototype that helps a caregiver identify a person from an enrolled face and recall caregiver-provided facts and conversation notes. It is not a medical device and must not be used for diagnosis, safety decisions, or unsupervised care.
+
+See the [public Memora project overview](https://dementia-face-memory-capstone.vercel.app/project) for actual hardware photos, the wiring diagram, YuNet and SFace pseudocode, and the project QR code.
 
 The repository contains an English, left-to-right Next.js website; a FastAPI face-processing service; MongoDB-backed user accounts and memories; a Raspberry Pi 3 offline runtime; and reproducible, Python-generated evaluation figures.
 

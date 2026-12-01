@@ -386,3 +386,80 @@ p { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
+
+/* Public Memora project overview */
+.project-page { min-height: 100vh; background: var(--paper); color: var(--ink); }
+.project-nav, .project-hero, .project-section, .project-qr-section, .project-footer { width: min(1180px, calc(100% - 44px)); margin-inline: auto; }
+.project-nav { min-height: 82px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
+.project-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 1.18rem; font-weight: 760; letter-spacing: -.04em; text-decoration: none; }
+.project-brand-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: #d9befc; color: #342052; font: 700 1.1rem var(--heading); }
+.project-app-link { text-decoration: none; }
+.project-hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(28px, 6vw, 76px); padding-block: clamp(48px, 8vw, 96px); }
+.project-hero-copy h1 { font: 500 clamp(2.8rem, 6.3vw, 5.6rem)/.98 var(--heading); letter-spacing: -.065em; margin: 16px 0; }
+.project-hero-copy h1 em { color: #a35d47; font-weight: 400; }
+.project-hero-copy > p { max-width: 54ch; color: var(--muted); font-size: 1.02rem; line-height: 1.7; margin-bottom: 20px; }
+.project-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.project-tags span { border-radius: 999px; background: var(--lavender); color: var(--violet-hover); padding: 8px 11px; font-size: .77rem; font-weight: 700; }
+.project-hero-copy > .button { text-decoration: none; }
+.project-hero-photo, .hardware-card, .wiring-card, .model-card, .model-note { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+.project-hero-photo img { display: block; width: 100%; height: min(520px, 52vw); object-fit: cover; }
+.project-hero-photo figcaption { color: var(--muted); padding: 12px 16px; font-size: .78rem; }
+.project-section { padding-block: 32px 54px; }
+.project-section-heading { max-width: 690px; margin-bottom: 24px; }
+.project-section-heading h2, .project-qr-copy h2 { font: 500 clamp(2rem, 4vw, 3.35rem)/1.05 var(--heading); letter-spacing: -.05em; margin: 9px 0 10px; }
+.project-section-heading > p, .project-qr-copy > p { color: var(--muted); line-height: 1.65; }
+.hardware-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+.hardware-card img { display: block; width: 100%; height: 250px; object-fit: cover; background: #eee8f2; }
+.hardware-card figcaption { display: grid; gap: 6px; padding: 14px 15px 16px; }
+.hardware-card figcaption strong { font-size: .94rem; }
+.hardware-card figcaption span { color: var(--muted); font-size: .81rem; line-height: 1.55; }
+.wiring-card { display: grid; grid-template-columns: minmax(240px, .6fr) minmax(0, 1fr); align-items: center; gap: 24px; margin-top: 18px; padding: clamp(18px, 3vw, 30px); }
+.wiring-card h3 { font: 500 1.65rem/1.1 var(--heading); letter-spacing: -.035em; margin: 8px 0; }
+.wiring-card p { color: var(--muted); font-size: .86rem; line-height: 1.65; }
+.wiring-card img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 10px; }
+.model-section { padding-top: 10px; }
+.model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.model-card { padding: clamp(18px, 3vw, 28px); }
+.model-card-top { display: flex; align-items: center; justify-content: space-between; }
+.model-index { color: #a35d47; font: 500 2.1rem/1 var(--heading); }
+.model-card h3 { font: 500 1.45rem/1.15 var(--heading); margin: 16px 0 8px; }
+.model-card > p { color: var(--muted); font-size: .87rem; line-height: 1.6; min-height: 48px; }
+.model-card pre { overflow: auto; margin: 18px 0 14px; padding: 17px; border-radius: 12px; background: #211733; color: #f5edff; font: .76rem/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.project-source-link { color: var(--violet-hover); font-size: .82rem; font-weight: 700; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.model-note { margin-top: 15px; padding: 18px 20px; background: var(--lavender); box-shadow: none; }
+.model-note strong { font-size: .9rem; }
+.model-note p { color: #514463; font-size: .85rem; line-height: 1.65; margin-top: 5px; }
+.project-qr-section { display: grid; grid-template-columns: 1fr 230px; align-items: center; gap: 35px; margin-block: 15px 60px; padding: clamp(22px, 4vw, 38px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
+.project-qr-copy h2 { margin-top: 8px; }
+.project-qr-copy > p { max-width: 55ch; margin-bottom: 18px; }
+.project-qr-copy .button { text-decoration: none; }
+.qr-image-link { display: block; width: min(100%, 220px); justify-self: center; padding: 10px; border: 1px solid var(--line); border-radius: 13px; background: white; }
+.qr-image-link img { display: block; width: 100%; height: auto; }
+.project-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 9px 20px; padding: 0 0 26px; color: var(--muted); font-size: .76rem; }
+.project-link { display: inline-block; margin-top: 13px; color: var(--violet-hover); font-size: .8rem; font-weight: 700; text-decoration: none; }
+.project-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1000px) { .hardware-card img { height: 210px; } }
+@media (max-width: 820px) {
+  .project-hero { grid-template-columns: 1fr; }
+  .project-hero-photo img { height: min(540px, 75vw); }
+  .wiring-card { grid-template-columns: 1fr; }
+  .hardware-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .project-nav, .project-hero, .project-section, .project-qr-section, .project-footer { width: min(calc(100% - 26px), 1180px); }
+  .project-nav { min-height: 68px; }
+  .project-nav .button { min-height: 39px; padding: 8px 11px; font-size: .75rem; }
+  .project-hero { padding-block: 40px; gap: 25px; }
+  .project-hero-copy h1 { font-size: clamp(2.8rem, 14vw, 4.3rem); }
+  .project-hero-copy > p { font-size: .9rem; }
+  .project-hero-photo img { height: 78vw; }
+  .project-section { padding-block: 18px 38px; }
+  .hardware-grid, .model-grid { grid-template-columns: 1fr; }
+  .hardware-card img { height: 70vw; max-height: 360px; }
+  .model-card > p { min-height: 0; }
+  .model-card pre { font-size: .69rem; padding: 13px; }
+  .project-qr-section { grid-template-columns: 1fr; text-align: center; gap: 20px; margin-block: 5px 38px; }
+  .project-qr-copy > p { margin-inline: auto; }
+  .qr-image-link { width: min(60vw, 220px); }
+  .project-footer { padding-bottom: 18px; }
+}
