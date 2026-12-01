@@ -145,6 +145,7 @@ def zip_website_source() -> None:
     selected_dirs = (
         "app", "web", "docs", "pi", "face_memory_system/src", "face_memory_system/config",
         "face_memory_system/examples", "face_memory_system/scripts", "face_memory_system/tests",
+        "public/hardware",
     )
     for name in selected_dirs:
         directory = ROOT / name
@@ -158,6 +159,9 @@ def zip_website_source() -> None:
         "face_memory_system/examples/manifest_template.csv",
     )
     files.extend(ROOT / p for p in selected_model_files if (ROOT / p).is_file())
+    for item in ("scripts/generate_memora_qr.mjs", "public/memora-qr.png"):
+        if (ROOT / item).is_file():
+            files.append(ROOT / item)
 
     denied_parts = {".git", ".next", ".venv", "venv", "node_modules", "__pycache__", "private_data", "uploads", "output", "reports", "deliverables"}
     denied_suffixes = {".onnx", ".pdf", ".zip", ".sqlite3", ".db", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".mp3", ".m4a", ".pyc"}
@@ -166,7 +170,13 @@ def zip_website_source() -> None:
         rel = path.relative_to(ROOT)
         if any(part in denied_parts or part.endswith(".egg-info") for part in rel.parts):
             continue
-        if (path.name.startswith(".env") and path.name != ".env.example") or path.suffix.lower() in denied_suffixes:
+        public_site_image = (
+            rel.as_posix() == "public/memora-qr.png"
+            or (len(rel.parts) >= 2 and rel.parts[:2] == ("public", "hardware"))
+        )
+        if (path.name.startswith(".env") and path.name != ".env.example") or (
+            path.suffix.lower() in denied_suffixes and not public_site_image
+        ):
             continue
         if path.is_symlink():
             continue
@@ -174,7 +184,7 @@ def zip_website_source() -> None:
 
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=7) as archive:
         for rel, path in sorted(safe_files.items()):
-            archive.write(path, f"memento-capstone/{rel}")
+            archive.write(path, f"memora-capstone/{rel}")
     (OUT / "05_website/website_source_sha256.txt").write_text(
         f"{sha256(dest)}  website_source.zip\n", encoding="utf-8"
     )
@@ -194,7 +204,10 @@ def zip_public_package() -> None:
             rel = path.relative_to(OUT)
             if path == dest or path.name == "public_package_sha256.txt" or path.suffix.lower() in {".onnx", ".pyc", ".db", ".sqlite3", ".wav", ".jpg", ".jpeg"} or path.name.startswith(".env"):
                 continue
-            if path.suffix.lower() == ".png":
+            if path.suffix.lower() == ".png" and rel.as_posix() not in {
+                "05_website/Memora-Website-QR.png",
+                "06_hardware/wiring_diagram.png",
+            }:
                 continue
             if rel.as_posix() == "04_reports/model_evaluation_report_bw.pdf":
                 continue

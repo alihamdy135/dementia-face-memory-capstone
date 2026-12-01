@@ -6,6 +6,7 @@ app/api/[...path]/route.ts
 app/globals.css
 app/layout.tsx
 app/page.tsx
+app/project/page.tsx
 docker-compose.yml
 docs/data-collection.md
 docs/vercel-deployment.md
@@ -52,6 +53,15 @@ pi/__init__.py
 pi/face_memory_pi.py
 pi/requirements-pi.txt
 pi/systemd/face-memory-pi.service
+public/hardware/microsd-card.jpg
+public/hardware/ov5647-camera-ribbon.jpg
+public/hardware/power-bank.jpg
+public/hardware/prototype-assembly.jpg
+public/hardware/raspberry-pi-3b-plus.jpg
+public/hardware/wired-earphones.jpg
+public/hardware/wiring-diagram.png
+public/memora-qr.png
+scripts/generate_memora_qr.mjs
 tsconfig.json
 vercel.json
 web/lib/auth.ts
