@@ -1,19 +1,21 @@
 [Unit]
-Description=Offline Face Memory Assistant for Raspberry Pi 3
-After=local-fs.target
+Description=Memora USB webcam bridge for Raspberry Pi (%i)
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=simple
-User=pi
-Group=pi
+User=%i
+Group=%i
+SupplementaryGroups=video audio
 WorkingDirectory=/opt/face-memory
-EnvironmentFile=/etc/face-memory-pi.env
-ExecStart=/opt/face-memory/.venv/bin/python /opt/face-memory/pi/face_memory_pi.py --camera
-Restart=on-failure
+EnvironmentFile=/etc/face-memory-pi-%i.env
+ExecStart=/opt/face-memory/.venv/bin/python /opt/face-memory/pi/face_memory_pi.py --usb-camera /dev/video0 --website --preview-interval 1
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/home/pi/.local/share/face-memory
+ReadWritePaths=/home/%i/.local/share/face-memory
 PrivateTmp=true
 
 [Install]
