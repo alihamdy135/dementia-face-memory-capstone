@@ -13,6 +13,7 @@ const previewLeaseMs = 20_000;
 
 type Pairing = { _id: string; ownerId: import("mongodb").ObjectId; expiresAt: Date };
 type Frame = { _id: string; ownerId: import("mongodb").ObjectId; jpegBase64: string; updatedAt: Date; expiresAt: Date };
+type CameraControl = { _id: string; ownerId: import("mongodb").ObjectId; enabled: boolean; updatedAt: Date; expiresAt: Date };
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 let frameIndex: Promise<string> | undefined;
@@ -50,7 +51,7 @@ export async function GET() {
   if (!user) return json({ error: "unauthorized" }, 401);
   const pairing = await activePairing(user._id);
   if (!pairing) return json({ error: "pi_not_paired" }, 403);
-  const control = await (await database()).collection("piCameraControls").findOne({
+  const control = await (await database()).collection<CameraControl>("piCameraControls").findOne({
     _id: sharedPiId,
     ownerId: user._id,
     enabled: true,
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     if (!validDeviceToken(request)) return json({ error: "unauthorized" }, 401);
     const pairing = await activePairing();
     if (!pairing) return json({ error: "pi_not_paired" }, 403);
-    const control = await (await database()).collection("piCameraControls").findOne({
+    const control = await (await database()).collection<CameraControl>("piCameraControls").findOne({
       _id: sharedPiId,
       ownerId: pairing.ownerId,
       enabled: true,
@@ -121,7 +122,7 @@ export async function POST(request: NextRequest) {
     return json({ error: "invalid_preview_request" }, 400);
   }
 
-  const controls = (await database()).collection("piCameraControls");
+  const controls = (await database()).collection<CameraControl>("piCameraControls");
   const now = new Date();
   if (body?.mode === "stop") {
     await controls.updateOne({ _id: sharedPiId, ownerId: user._id }, {
