@@ -241,7 +241,7 @@ def request_website_preview(url, token, frame):
     ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 55])
     if not ok:
         raise RuntimeError("Could not encode the live camera preview")
-    request = Request(url + "/api/pi-camera", data=encoded.tobytes(),
+    request = Request(url, data=encoded.tobytes(),
                       headers={"Content-Type": "image/jpeg", "Authorization": f"Bearer {token}"},
                       method="POST")
     with urlopen(request, timeout=5) as response:
