@@ -231,21 +231,72 @@ def request_website_capture(url, token, payload):
         return json.load(response)
 
 
+def request_website_preview(url, token, frame):
+    import cv2
+
+    height, width = frame.shape[:2]
+    scale = min(320 / max(width, 1), 240 / max(height, 1), 1.0)
+    if scale < 1.0:
+        frame = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
+    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 55])
+    if not ok:
+        raise RuntimeError("Could not encode the live camera preview")
+    request = Request(url + "/api/pi-camera", data=encoded.tobytes(),
+                      headers={"Content-Type": "image/jpeg", "Authorization": f"Bearer {token}"},
+                      method="POST")
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+@contextmanager
+def open_camera(args):
+    import cv2
+
+    if args.usb_camera:
+        camera = cv2.VideoCapture(args.usb_camera, cv2.CAP_V4L2)
+        if not camera.isOpened():
+            camera.release()
+            raise RuntimeError(f"Cannot open USB camera {args.usb_camera}")
+        camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        try:
+            print(f"USB webcam ready: {args.usb_camera}", flush=True)
+            yield camera.read
+        finally:
+            camera.release()
+        return
+
+    from picamera2 import Picamera2
+
+    camera = Picamera2()
+    camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
+    camera.start()
+    try:
+        print("CSI camera ready", flush=True)
+        yield lambda: (True, camera.capture_array())
+    finally:
+        camera.stop()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run offline Pi face memory from an image, video, or CSI camera")
+    parser = argparse.ArgumentParser(description="Run Pi face memory from an image, video, CSI camera, or USB webcam")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--image", type=Path, help="Local test image (one frame)")
     source.add_argument("--video", type=Path, help="Local test video")
     source.add_argument("--camera", action="store_true", help="Use Picamera2 CSI camera")
-    parser.add_argument("--website", action="store_true", help="With --camera, wait for capture requests from the website")
+    source.add_argument("--usb-camera", metavar="DEVICE", help="Use a USB webcam, for example /dev/video0")
+    parser.add_argument("--website", action="store_true", help="Wait for paired website requests and optional live preview")
     parser.add_argument("--import-person", type=Path, action="append", default=[], help="Import one downloaded private person export")
     parser.add_argument("--db", type=Path, default=DB_PATH)
     parser.add_argument("--audio-dir", type=Path, default=AUDIO_DIR)
     parser.add_argument("--scan-interval", type=float, default=1.0)
     parser.add_argument("--cooldown", type=float, default=12.0)
+    parser.add_argument("--preview-interval", type=float, default=1.0, help="Seconds between low-resolution website preview frames")
     args = parser.parse_args()
-    if args.website and not args.camera:
-        parser.error("--website requires --camera")
+    if args.website and not (args.camera or args.usb_camera):
+        parser.error("--website requires --camera or --usb-camera")
+    if args.preview_interval < 0.5:
+        parser.error("--preview-interval must be at least 0.5 seconds")
     if args.website:
         site = os.environ.get("FACE_MEMORY_SYNC_URL", "").rstrip("/")
         token = os.environ.get("PI_CAPTURE_TOKEN", "")
@@ -297,21 +348,20 @@ def main() -> int:
             finally:
                 capture.release()
         else:
-            from picamera2 import Picamera2
             import cv2
-            with Picamera2() as camera:
-                camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
-                camera.start()
+            with open_camera(args) as read_frame:
+                capture_url = site + "/api/pi-capture" if args.website else ""
+                preview_url = site + "/api/pi-camera" if args.website else ""
                 if args.website:
-                    capture_url = site + "/api/pi-capture"
-                    print("Ready. Sign in on the website and enter the pairing code shown here.", flush=True)
-                    displayed_slot = None
+                    print("Website camera client ready. Pair the Pi from the signed-in Memora account.", flush=True)
+                displayed_slot = None
+                last_preview_upload = 0.0
                 while True:
                     if args.website:
                         try:
                             job = request_website_capture(capture_url, token, {"action": "claim"})
                         except (OSError, ValueError) as error:
-                            print(f"Website capture connection failed: {error}", file=sys.stderr)
+                            print(f"Website connection unavailable; retrying: {error}", file=sys.stderr)
                             time.sleep(3)
                             continue
                         slot = job.get("slot")
@@ -319,13 +369,33 @@ def main() -> int:
                             code = hmac.digest(token.encode("utf-8"), f"memento-pair:{slot}".encode("ascii"), "sha256").hex()[:16]
                             print(f"Pairing code: {code}", flush=True)
                             displayed_slot = slot
-                        if not job.get("id"):
+
+                        has_job = bool(job.get("id"))
+                        preview = bool(job.get("preview"))
+                        if not has_job and not preview:
                             time.sleep(1 if job.get("paired") else 5)
+                            continue
+                        try:
+                            ok, frame = read_frame()
+                            if not ok or frame is None:
+                                raise RuntimeError("USB/CSI camera returned no frame")
+                            if preview and time.monotonic() - last_preview_upload >= args.preview_interval:
+                                request_website_preview(preview_url, token, frame)
+                                last_preview_upload = time.monotonic()
+                        except (RuntimeError, OSError, cv2.error, ValueError) as error:
+                            print(f"Camera/preview error: {type(error).__name__}: {error}", file=sys.stderr)
+                            if has_job:
+                                request_website_capture(capture_url, token, {
+                                    "action": "finish", "id": job["id"], "status": "capture_failed",
+                                })
+                            time.sleep(1)
+                            continue
+
+                        if not has_job:
+                            time.sleep(max(0.0, args.preview_interval))
                             continue
                         result = {"action": "finish", "id": job["id"]}
                         try:
-                            # Picamera2 names RGB888 by integer order; its array is BGR for OpenCV.
-                            frame = camera.capture_array()
                             if job.get("mode") == "enroll":
                                 try:
                                     result.update(embedding=list(map(float, encoder.encode_frame(frame))),
@@ -351,9 +421,14 @@ def main() -> int:
                         except (OSError, ValueError) as error:
                             print(f"Could not report website capture: {error}", file=sys.stderr)
                         continue
+
                     started = time.monotonic()
-                    rgb = camera.capture_array()
-                    status, response = run_frame(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), encoder, matcher, gallery, people,
+                    ok, frame = read_frame()
+                    if not ok or frame is None:
+                        raise RuntimeError("Camera returned no frame")
+                    if not args.usb_camera:
+                        frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+                    status, response = run_frame(frame, encoder, matcher, gallery, people,
                                                  args.audio_dir, latencies, last_audio, args.cooldown)
                     if response is not None:
                         store.enqueue("recognition", status, response)
