@@ -38,6 +38,7 @@ const json = (data: unknown, status = 200) => NextResponse.json(data, { status }
 const resultStatuses = new Set(["known", "unknown", "ambiguous", "no_face", "multiple_faces", "capture_failed"]);
 
 type Pairing = { _id: string; ownerId: ObjectId; slot: number; expiresAt: Date };
+type CameraControl = { _id: string; ownerId: ObjectId; enabled: boolean; updatedAt: Date; expiresAt: Date };
 const pairingId = "shared-pi";
 const pairingSlot = () => Math.floor(Date.now() / 120000);
 const secret = () => process.env.PI_CAPTURE_TOKEN ?? "";
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
         if ((error as { code?: number }).code === 11000) return json({ error: "pi_pairing_in_use_or_used" }, 409);
         throw error;
       }
-      await db.collection("piCameraControls").updateOne({ _id: pairingId }, {
+      await db.collection<CameraControl>("piCameraControls").updateOne({ _id: pairingId }, {
         $set: { ownerId: user._id, enabled: false, updatedAt: now, expiresAt: now },
       }, { upsert: true });
       return json({ paired: true });
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
       const now = new Date();
       await Promise.all([
         pairings.updateOne({ ...pairingFilter(), ownerId: user._id }, { $set: { expiresAt: now } }),
-        db.collection("piCameraControls").updateOne({ _id: pairingId, ownerId: user._id }, {
+        db.collection<CameraControl>("piCameraControls").updateOne({ _id: pairingId, ownerId: user._id }, {
           $set: { enabled: false, updatedAt: now, expiresAt: now },
         }),
       ]);
@@ -158,7 +159,7 @@ export async function POST(request: NextRequest) {
   if (!pairing) return body?.action === "claim" ? json({ id: null, slot, paired: false, preview: false }) : json({ error: "pi_capture_expired" }, 404);
   const { ownerId } = pairing;
   if (body?.action === "claim") {
-    const preview = await db.collection("piCameraControls").findOne({
+    const preview = await db.collection<CameraControl>("piCameraControls").findOne({
       _id: pairingId, ownerId, enabled: true, expiresAt: { $gt: now },
     }, { projection: { _id: 1 } });
     const job = await jobs.findOneAndUpdate(
