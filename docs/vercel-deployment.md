@@ -43,7 +43,7 @@ The Atlas password must be URL-encoded if it contains reserved characters. Do no
 
 The Dockerfile listens on port 80 by default, matching Vercel's container routing. `docker-compose.yml` overrides the port for local container use.
 
-For the Raspberry Pi webcam bridge, deploy the updated website with `PI_CAPTURE_TOKEN` configured before starting the Pi service. Pairing assigns the shared Pi to one signed-in account at a time. In **Recognition**, the account holder must explicitly start the preview; the Pi then sends a 320×240 JPEG about once per second while the preview lease is active. Only the newest preview frame is buffered in MongoDB and its record expires after 30 seconds. Stop the preview or disconnect the Pi to stop sending frames. Recognition and enrollment are separate one-frame actions.
+For the Raspberry Pi webcam bridge, deploy the updated website with `PI_CAPTURE_TOKEN` configured before starting the Pi service. If you change that secret later, redeploy the production project so the API functions receive its new value, then restart the Pi client. Pairing assigns the shared Pi to one signed-in account at a time. In **Recognition**, the account holder must explicitly start the preview; the Pi then sends a 320×240 JPEG about once per second while the preview lease is active. Only the newest preview frame is buffered in MongoDB and its record expires after 30 seconds. Stop the preview or disconnect the Pi to stop sending frames. Recognition and enrollment are separate one-frame actions.
 
 ## Atlas network access
 
