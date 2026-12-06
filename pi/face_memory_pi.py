@@ -235,10 +235,10 @@ def request_website_preview(url, token, frame):
     import cv2
 
     height, width = frame.shape[:2]
-    scale = min(320 / max(width, 1), 240 / max(height, 1), 1.0)
+    scale = min(160 / max(width, 1), 120 / max(height, 1), 1.0)
     if scale < 1.0:
         frame = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
-    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 55])
+    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 45])
     if not ok:
         raise RuntimeError("Could not encode the live camera preview")
     request = Request(url, data=encoded.tobytes(),
@@ -293,7 +293,7 @@ def main() -> int:
     parser.add_argument("--audio-dir", type=Path, default=AUDIO_DIR)
     parser.add_argument("--scan-interval", type=float, default=1.0)
     parser.add_argument("--cooldown", type=float, default=12.0)
-    parser.add_argument("--preview-interval", type=float, default=1.0, help="Seconds between low-resolution website preview frames")
+    parser.add_argument("--preview-interval", type=float, default=0.5, help="Seconds between low-resolution website preview frames")
     args = parser.parse_args()
     if args.website and not (args.camera or args.usb_camera):
         parser.error("--website requires --camera or --usb-camera")
