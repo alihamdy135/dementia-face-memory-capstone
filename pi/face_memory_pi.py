@@ -381,7 +381,7 @@ def main() -> int:
                             ok, frame = read_frame()
                             if not ok or frame is None:
                                 raise RuntimeError("USB/CSI camera returned no frame")
-                            if preview and time.monotonic() - last_preview_upload >= args.preview_interval:
+                            if preview and not has_job and time.monotonic() - last_preview_upload >= args.preview_interval:
                                 request_website_preview(preview_url, token, frame)
                                 last_preview_upload = time.monotonic()
                         except (RuntimeError, OSError, cv2.error, ValueError) as error:
