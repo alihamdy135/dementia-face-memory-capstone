@@ -95,10 +95,19 @@ export async function POST(request: NextRequest) {
         if ((error as { code?: number }).code === 11000) return json({ error: "pi_pairing_in_use_or_used" }, 409);
         throw error;
       }
+      await db.collection("piCameraControls").updateOne({ _id: pairingId }, {
+        $set: { ownerId: user._id, enabled: false, updatedAt: now, expiresAt: now },
+      }, { upsert: true });
       return json({ paired: true });
     }
     if (input?.mode === "unpair") {
-      await pairings.updateOne({ ...pairingFilter(), ownerId: user._id }, { $set: { expiresAt: new Date() } });
+      const now = new Date();
+      await Promise.all([
+        pairings.updateOne({ ...pairingFilter(), ownerId: user._id }, { $set: { expiresAt: now } }),
+        db.collection("piCameraControls").updateOne({ _id: pairingId, ownerId: user._id }, {
+          $set: { enabled: false, updatedAt: now, expiresAt: now },
+        }),
+      ]);
       return json({ paired: false });
     }
     const pairing = await pairings.findOne({ ...pairingFilter(), ownerId: user._id });
@@ -146,22 +155,25 @@ export async function POST(request: NextRequest) {
   const now = new Date();
   const slot = pairingSlot();
   const pairing = await db.collection<Pairing>("piPairings").findOne(pairingFilter());
-  if (!pairing) return body?.action === "claim" ? json({ id: null, slot, paired: false }) : json({ error: "pi_capture_expired" }, 404);
+  if (!pairing) return body?.action === "claim" ? json({ id: null, slot, paired: false, preview: false }) : json({ error: "pi_capture_expired" }, 404);
   const { ownerId } = pairing;
   if (body?.action === "claim") {
+    const preview = await db.collection("piCameraControls").findOne({
+      _id: pairingId, ownerId, enabled: true, expiresAt: { $gt: now },
+    }, { projection: { _id: 1 } });
     const job = await jobs.findOneAndUpdate(
       { _id: ownerId, pairSlot: pairing.slot, state: "queued", expiresAt: { $gt: now } },
       { $set: { state: "running", expiresAt: new Date(now.getTime() + 25000) } },
       { returnDocument: "after" },
     );
-    if (!job) return json({ id: null, slot, paired: true });
+    if (!job) return json({ id: null, slot, paired: true, preview: !!preview });
     const id = job.requestId.toHexString();
-    if (job.enrollment) return json({ id, slot, paired: true, mode: "enroll" });
+    if (job.enrollment) return json({ id, slot, paired: true, preview: !!preview, mode: "enroll" });
     const people = await db.collection<PiPerson>("people").find({ ownerId: ownerId }, {
       projection: { name: 1, relationship: 1, templates: 1 },
     }).toArray();
     return json({
-      id, slot, paired: true, mode: "recognize", people: people.map((person) => ({
+      id, slot, paired: true, preview: !!preview, mode: "recognize", people: people.map((person) => ({
         id: person._id.toHexString(), name: person.name, relationship: person.relationship,
         templates: (person.templates ?? []).filter((template) => template.modelVersion === MODEL_VERSION)
           .map((template) => template.embedding),
