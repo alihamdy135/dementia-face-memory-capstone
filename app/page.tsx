@@ -205,7 +205,7 @@ export default function Home() {
           setPiPreviewStatus("Waiting for the Pi webcam…");
         }
       }
-      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 1000);
+      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 500);
     }
     void pollFrame();
     return () => {
