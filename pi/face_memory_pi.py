@@ -257,10 +257,12 @@ def open_camera(args):
         if not camera.isOpened():
             camera.release()
             raise RuntimeError(f"Cannot open USB camera {args.usb_camera}")
-        camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        camera.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
+        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
         try:
-            print(f"USB webcam ready: {args.usb_camera}", flush=True)
+            width = int(camera.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(camera.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            print(f"USB webcam ready: {args.usb_camera} ({width}x{height})", flush=True)
             yield camera.read
         finally:
             camera.release()
@@ -269,7 +271,7 @@ def open_camera(args):
     from picamera2 import Picamera2
 
     camera = Picamera2()
-    camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
+    camera.configure(camera.create_video_configuration(main={"size": (320, 240), "format": "RGB888"}))
     camera.start()
     try:
         print("CSI camera ready", flush=True)
