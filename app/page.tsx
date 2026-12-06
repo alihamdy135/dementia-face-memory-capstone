@@ -32,6 +32,9 @@ function errorLabel(code: string) {
     model_version_mismatch_re_enroll_required: "These face templates use an older model. Add new photos for this person.",
     pi_capture_not_configured: "The shared Raspberry Pi is not set up yet.",
     pi_not_paired: "Pair with the Raspberry Pi before using its camera.",
+    live_preview_not_requested: "Start the camera preview in Memora first.",
+    camera_frame_waiting: "Waiting for the Pi webcam to send a frame.",
+    frame_too_large: "The Pi camera frame is too large. Lower the preview resolution.",
     pi_invalid_pairing_code: "Enter the current code shown by the Raspberry Pi.",
     pi_pairing_in_use_or_used: "The Pi is in use or that code was already used. Disconnect the previous account and use a fresh code.",
     pi_capture_busy: "A Pi capture is already in progress.",
@@ -120,6 +123,10 @@ export default function Home() {
   const [piPaired, setPiPaired] = useState(false);
   const [piInUse, setPiInUse] = useState(false);
   const [piCode, setPiCode] = useState("");
+  const [piPreview, setPiPreview] = useState(false);
+  const [piPreviewBusy, setPiPreviewBusy] = useState(false);
+  const [piPreviewFrame, setPiPreviewFrame] = useState("");
+  const [piPreviewStatus, setPiPreviewStatus] = useState("Start the preview to see the Raspberry Pi camera.");
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -164,6 +171,72 @@ export default function Home() {
     const timer = window.setInterval(() => void refreshPairing(), 15000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [user, page]);
+
+  useEffect(() => {
+    if (!piPreview || !user || page !== "recognize" || !piPaired) return;
+    let cancelled = false;
+    let timer = 0;
+    let activeUrl = "";
+    async function pollFrame() {
+      try {
+        const response = await fetch("/api/pi-camera", { cache: "no-store" });
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          if (activeUrl) { URL.revokeObjectURL(activeUrl); activeUrl = ""; }
+          if (!cancelled) {
+            setPiPreviewFrame("");
+            setPiPreviewStatus(payload.error === "camera_frame_waiting"
+              ? "Waiting for the Pi webcam…"
+              : payload.error === "live_preview_not_requested" ? "Preview paused. Start it again to resume." : "Reconnect the paired Pi to continue.");
+          }
+        } else {
+          const nextUrl = URL.createObjectURL(await response.blob());
+          if (!cancelled) {
+            if (activeUrl) URL.revokeObjectURL(activeUrl);
+            activeUrl = nextUrl;
+            setPiPreviewFrame(nextUrl);
+            setPiPreviewStatus("Live from the Raspberry Pi USB camera");
+          } else URL.revokeObjectURL(nextUrl);
+        }
+      } catch {
+        if (activeUrl) { URL.revokeObjectURL(activeUrl); activeUrl = ""; }
+        if (!cancelled) {
+          setPiPreviewFrame("");
+          setPiPreviewStatus("Waiting for the Pi webcam…");
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 1000);
+    }
+    void pollFrame();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (activeUrl) URL.revokeObjectURL(activeUrl);
+    };
+  }, [piPreview, user, page, piPaired]);
+
+  useEffect(() => {
+    if (!piPreview) return;
+    const heartbeat = window.setInterval(() => {
+      void api("/api/pi-camera", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "keepalive" }), signal: AbortSignal.timeout(5000),
+      }).catch(() => setPiPreviewStatus("Preview lease expired. Stop and start the preview again."));
+    }, 5000);
+    return () => window.clearInterval(heartbeat);
+  }, [piPreview]);
+
+  useEffect(() => {
+    if (!piPreview || (page === "recognize" && piPaired && user)) return;
+    if (piPreview) {
+      setPiPreview(false);
+      setPiPreviewFrame("");
+      void fetch("/api/pi-camera", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "stop" }), keepalive: true,
+      }).catch(() => undefined);
+    }
+  }, [piPreview, page, piPaired, user]);
 
   useEffect(() => () => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
@@ -272,6 +345,22 @@ export default function Home() {
     } catch (error) {
       setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error"));
     } finally { setBusy(false); }
+  }
+
+  async function changePiPreview(enabled: boolean) {
+    if (piPreviewBusy || !piPaired) return;
+    setPiPreviewBusy(true);
+    try {
+      await api("/api/pi-camera", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: enabled ? "start" : "stop" }), signal: AbortSignal.timeout(8000),
+      });
+      setPiPreview(enabled);
+      setPiPreviewFrame("");
+      setPiPreviewStatus(enabled ? "Connecting to the Raspberry Pi webcam…" : "Live preview stopped.");
+    } catch (error) {
+      setNotice(errorLabel(error instanceof Error ? error.message : "camera_frame_waiting"));
+    } finally { setPiPreviewBusy(false); }
   }
 
   async function enrollWithPi() {
@@ -432,7 +521,15 @@ export default function Home() {
           {selectedPerson && <section className="panel selected-memories"><div className="panel-heading"><div><span className="eyebrow">PERSONAL HISTORY</span><h2>{data.people.find((person) => person.id === selectedPerson)?.name}</h2></div><button className="icon-button" aria-label="Close history" onClick={() => setSelectedPerson("")}><Icon name="close" /></button></div>{selectedMemories.length ? selectedMemories.map((memory) => <p className="memory-row" key={memory.id}>{memory.content}<small>{new Date(memory.createdAt).toLocaleString("en-GB")}</small></p>) : <p className="muted">No conversations saved for this person yet.</p>}</section>}
         </div></section>}
 
-      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div><p className="muted">Point the Raspberry Pi camera at one person, then select Recognize with Raspberry Pi.</p>{piPairing}<div className="camera-actions"><button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button></div><div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
+      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div><p className="muted">Use the USB webcam connected to the Raspberry Pi. Start preview to view it here, or capture one frame for recognition.</p>{piPairing}<div className={`camera-stage ${piPreviewFrame ? "live" : ""}`} aria-label="Raspberry Pi live camera preview">
+            {piPreviewFrame ? <img src={piPreviewFrame} alt="Live low-resolution frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
+            <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
+          </div>
+          <div className="camera-actions">
+            <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
+            <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button>
+          </div>
+          <div className="privacy-inline"><Icon name="shield" /><span>Frames are sent only while this preview is on and the Pi is paired. Memora buffers only the latest small frame, which expires after 30 seconds.</span></div><div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
           {result && <div className={`result-card result-${result.status}`} role="status"><span className="result-symbol">{result.status === "known" ? "✓" : result.status === "unknown" ? "?" : "!"}</span><div className="result-copy"><span className="eyebrow">Recognition result</span><h3>{statusLabels[result.status] ?? errorLabel(result.status)}</h3>{result.person && <><strong>{result.person.name}</strong><p>Relationship: {result.person.relationship}</p>{result.thresholdStatus === "provisional_not_calibrated" && <small className="warning-note">This workspace uses a provisional matching threshold.</small>}</>}</div>{result.person && !confirmedPerson && <button className="button secondary" onClick={() => void confirmRecognition()}>Confirm identity</button>}</div>}
           {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">Only the transcript is saved after you review and confirm it.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}

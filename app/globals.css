@@ -251,8 +251,7 @@ p { overflow-wrap: anywhere; }
   height: clamp(210px, 30vw, 340px); margin-top: 14px; border-radius: 13px;
   background: radial-gradient(ellipse at center, #463166, #261a3c 76%);
 }
-.camera-stage video { display: block; position: absolute; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
-.camera-stage.live video { opacity: 1; }
+.camera-stage img { display: block; position: absolute; width: 100%; height: 100%; object-fit: contain; }
 .camera-placeholder { display: grid; justify-items: center; text-align: center; gap: 7px; padding: 14px; color: #faf0ff; }
 .camera-placeholder strong { font-size: .94rem; }
 .camera-placeholder span { color: #e0cff0; font-size: .83rem; }

@@ -4,7 +4,7 @@ Memora is a capstone prototype that helps a caregiver identify a person from an 
 
 See the [public Memora project overview](https://dementia-face-memory-capstone.vercel.app/project) for actual hardware photos, the wiring diagram, YuNet and SFace pseudocode, and the project QR code.
 
-The repository contains an English, left-to-right Next.js website; a FastAPI face-processing service; MongoDB-backed user accounts and memories; a Raspberry Pi 3 offline runtime; and reproducible, Python-generated evaluation figures.
+The repository contains an English, left-to-right Next.js website; a FastAPI face-processing service; MongoDB-backed user accounts and memories; a Raspberry Pi 3 runtime with an optional paired USB webcam preview; and reproducible, Python-generated evaluation figures.
 
 ## Current face-recognition benchmark
 
@@ -23,11 +23,11 @@ The structured [deliverables folder](deliverables/README.md) contains the result
 - Separate accounts with scrypt password hashing and signed session cookies. People, recognitions, and memories are scoped to the signed-in account.
 - Add a person with a caregiver-entered name and relationship, then enroll 1–8 images. Each image must contain exactly one face. Original uploads are processed in memory and are not retained; face embeddings and model version are stored.
 - Edit or remove a person and the associated embeddings, recognition history, and conversation notes.
-- Identify a person from an uploaded image or a single camera snapshot after preview. The camera does not capture automatically. The app can return known, unknown, ambiguous, no-face, multiple-face, or permission-denied outcomes.
+- Identify a person from an uploaded image or a single Raspberry Pi camera snapshot. On the Recognition screen, the paired Pi's USB webcam can also provide an explicitly started low-resolution live preview; the Pi reconnects to the website after Wi-Fi returns. Preview uploads stop when the preview is stopped or its short lease expires.
 - Record an optional voice note only after confirming the identified person and consent. Local Whisper transcription is optional. Audio is temporary; text must be reviewed and confirmed before it is saved.
 - Export one selected person's face embeddings as a private JSON file for import on the Pi. Conversation history and source images are not exported.
 - Evaluate with separate gallery, validation, and test data. The evaluation CLI supports threshold calibration, open-set metrics, confusion matrices, and latency reporting.
-- The Pi runtime can work offline. When a network connection is available, it can upload device status, unknown-result status, and response time; it does not upload images, embeddings, or names.
+- The Pi runtime can work offline. In website mode, a signed-in owner pairs the shared Pi, then explicitly starts a low-resolution webcam preview or asks for one-frame recognition/enrollment. Preview frames are sent only during the active preview and the newest frame expires after 30 seconds; face templates, not source photos, are saved for enrollment.
 
 ## Requirements
 
@@ -151,13 +151,13 @@ python pi/face_memory_pi.py \
   --image /path/to/local-test.jpg
 ```
 
-The [Raspberry Pi 3 guide](pi/README.md) covers the operating system, camera and audio wiring, offline operation, event sync, and systemd setup. Pi latency and audio response measurements remain unmeasured until they are collected on the actual Pi 3 hardware.
+The [Raspberry Pi 3 guide](pi/README.md) covers the USB webcam, headphone output, explicit live preview, Shepl Wi-Fi reconnect, and systemd setup. Pi latency and audio response measurements remain unmeasured until they are collected on the actual Pi 3 hardware.
 
 ## Deploy on Vercel and connect MongoDB Atlas
 
 The repository includes a `vercel.json` Services configuration for the Next.js app and a private FastAPI container. On the Vercel import screen shown in the project setup guide, refresh the repository scan after the GitHub update and choose **Import multi-service project**. Do not import the two folders as separate projects for this configuration.
 
-Expand **Environment Variables** in the import form. Add `MONGODB_URI` and paste the Atlas application connection string into its value. Also add `MONGODB_DB` with `dementia_face_memory`, a unique production `SESSION_SECRET`, `DEVICE_SYNC_TOKEN`, and `MODEL_SERVICE_TOKEN`. The `MODEL_SERVICE_TOKEN` value must be identical for the Next.js app and the face-model service. The `MODEL_SERVICE_URL` value is generated automatically by the private Vercel service binding; do not paste a local `127.0.0.1` URL there.
+Expand **Environment Variables** in the import form. Add `MONGODB_URI` and paste the Atlas application connection string into its value. Also add `MONGODB_DB` with `dementia_face_memory`, a unique production `SESSION_SECRET`, `DEVICE_SYNC_TOKEN`, `PI_CAPTURE_TOKEN`, and `MODEL_SERVICE_TOKEN`. Use the same private `PI_CAPTURE_TOKEN` value on Vercel and the Pi. The `MODEL_SERVICE_TOKEN` value must be identical for the Next.js app and the face-model service. The `MODEL_SERVICE_URL` value is generated automatically by the private Vercel service binding; do not paste a local `127.0.0.1` URL there.
 
 The Atlas URI is a secret. Store it in Vercel's environment variables, never in GitHub, a source file, or a message. See [the deployment guide](docs/vercel-deployment.md) for the exact variable scopes and follow-up checks. Vercel Services and its container runtime are currently beta; verify the plan and deployment limits in your Vercel account before relying on them for a live service.
 

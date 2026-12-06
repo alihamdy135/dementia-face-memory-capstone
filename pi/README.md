@@ -1,17 +1,17 @@
 # Raspberry Pi 3 Model B / B+ Setup
 
-This guide targets a Raspberry Pi 3 Model B or Model B+ as the offline demo device. The application uses the same YuNet detector, SFace recognizer, cosine matcher, and model configuration as the website. The Pi keeps its own SQLite database and caregiver-approved WAV reminders. It does not require MongoDB or an internet connection for local identification and playback.
+This guide targets the project's Raspberry Pi 3 Model B+ with the USB webcam shown in the hardware photos. The Pi website bridge uses the same YuNet detector, SFace recognizer, cosine matcher, and model configuration as the website. It reconnects to Memora over HTTPS after Wi-Fi returns. The browser must be signed in, the Pi paired, and the user must explicitly start live preview or request a one-frame recognition. The Pi keeps its own SQLite database and local audio files.
 
-**Hardware status:** the code and wiring plan target Pi 3, but no latency or camera result has been measured on the actual Pi 3 board yet. The FEI laptop benchmark is not a Pi benchmark. Confirm the exact board revision and the OpenCV build before presenting the live demo.
+**Hardware status:** the Pi 3 B+ has enumerated the Sonix USB webcam as `/dev/video0` and the headphone output tone test passed. A successful webcam still capture, website preview, and Pi face-recognition timing have not yet been confirmed. The FEI laptop benchmark is not a Pi benchmark.
 
 ## Hardware connections
 
-- Camera module with a 15-pin CSI ribbon -> Pi `CAMERA` connector. Power off before opening the connector latch; align the ribbon contacts with the board markings.
+- The current setup uses a USB UVC webcam -> any Raspberry Pi USB-A port. The webcam appears as `/dev/video0` on the tested image; verify the actual device before enabling the service. A CSI ribbon camera is a separate optional camera and is not required for this USB setup.
 - microSD card (16 GB or larger recommended) -> card slot. It contains Raspberry Pi OS, local face embeddings, the optional WAV files, and the ONNX weights.
 - Stable 5 V / 2.5 A micro-USB supply -> Pi power input. For a wearable demonstration, use a protected USB power bank with a regulated 5 V output rated for at least 2.5 A; do not connect a bare lithium cell directly to the Pi.
-- Powered/active mini speaker with a 3.5 mm analog input -> Pi 3.5 mm A/V jack. The speaker needs its own amplifier/power; do not connect a bare passive speaker directly.
-- Pi 3 built-in Wi-Fi -> optional device-event sync. Recognition and audio remain local when Wi-Fi is unavailable.
-- Headband or demonstration mount -> secure the camera, Pi case, speaker, and power bank; add cable strain relief and keep the camera ribbon from bending sharply.
+- Wired headphones or an active speaker -> Pi 3.5 mm A/V jack for audio output. The Pi 3 jack is output-only; the USB webcam microphone (if present) is the Pi's audio input. The website's conversation recording uses the microphone on the browser's computer/phone, not the Pi's headphone jack.
+- Pi 3 built-in Wi-Fi -> HTTPS access to the Memora website when connected to `Shepl`. Local camera, recognition, and audio functions are independent of Wi-Fi.
+- Headband or demonstration mount -> secure the camera, Pi case, headphones, and power bank; add strain relief to the USB and power cables.
 
 The pin-to-port diagram and complete bill of materials are in [`../deliverables/06_hardware/`](../deliverables/06_hardware/) when using the prepared submission package.
 
@@ -23,7 +23,7 @@ Use a fresh Raspberry Pi OS Lite 32-bit card for the most compatible Pi 3 setup.
 sudo apt update
 sudo apt full-upgrade -y
 sudo apt install -y python3-venv python3-pip python3-numpy python3-opencv \
-  python3-picamera2 ffmpeg alsa-utils sqlite3 git
+  python3-picamera2 ffmpeg alsa-utils sqlite3 git v4l-utils
 ```
 
 Check that the installed OpenCV exposes both required face APIs before downloading or running anything:
@@ -71,57 +71,72 @@ In the website, open a person's card and select **Export to Pi**. Transfer the p
 
 The Pi runs with an SQLite file under `~/.local/share/face-memory/`. Repeating the import replaces that person's local templates. For the initial integration test, use an image with exactly one consented face.
 
-## Connect the camera and speaker
+## Check the USB webcam and headphone output
 
-List the camera, then run a low-resolution CSI camera stream:
-
-```bash
-rpicam-hello --list-cameras
-.venv/bin/python pi/face_memory_pi.py --camera --scan-interval 1.0 --cooldown 12
-```
-
-The Pi takes a frame, detects one face, creates an SFace embedding, compares it with the local gallery, and plays the WAV named for the matched person. The optional audio file path is `~/.local/share/face-memory/audio/<personId>.wav`. Record it with caregiver approval and test volume before the demo.
-
-## Capture from the website
-
-On the Recognize screen, select **Recognize with Raspberry Pi**. The Raspberry Pi waits for a request, takes one frame with the CSI camera, matches it locally and speaks the result through the Pi audio output. It returns the recognition result to the signed-in owner's website history. The photo stays in memory on the Pi. In **People**, enter the name and relationship, then select **Capture and save with Raspberry Pi**. The Pi generates a face template from one clear face and sends only that template. The next website-triggered recognition uses the updated profiles for that account. This mode uses the existing camera and earphones or a powered speaker.
-
-1. Set the same randomly generated `PI_CAPTURE_TOKEN` of at least 32 characters on the Next.js server and in the device's private environment. Set `FACE_MEMORY_SYNC_URL` on the Pi to the HTTPS website origin.
-2. Install the Pi dependencies from this guide and `espeak-ng`, then start the runner from its checkout with the private environment loaded.
-3. Open **Recognize** or **People** while signed in. Copy the short-lived code from the Pi terminal and choose **Pair Raspberry Pi**. Any account can pair when the Pi is free. The pairing lasts 15 minutes. Select **Disconnect Raspberry Pi** when done so another account can use a fresh code. Website mode uses the paired account's enrolled templates. Manual exports are only needed for offline recognition.
+On the current hardware, use the USB webcam instead of `rpicam-hello` (that command checks only CSI cameras):
 
 ```bash
-cd ~/face-memory
-python3 -u pi/face_memory_pi.py --camera --website
+lsusb
+v4l2-ctl --list-devices
+ls -l /dev/video0 /dev/video1
+arecord -l
+speaker-test -D hw:0,0 -t sine -f 440 -c 2 -l 1
 ```
 
-A known match plays the person's WAV when present, or speaks the name and relationship. Unrecognized, uncertain, or empty frames get a generic spoken response. For conversations, confirm the match in the browser and allow the microphone on the phone or computer after everyone being recorded consents. A working transcription service is required to save a reviewed transcript.
+Listen for the short tone in both headphone sides. To see a local still image on the Pi, capture it and copy it to the laptop with `scp`:
+
+```bash
+ffmpeg -f v4l2 -video_size 640x480 -i /dev/video0 -frames:v 1 /tmp/memora-camera-check.jpg
+```
+
+For an interactive local run, use `.venv/bin/python pi/face_memory_pi.py --usb-camera /dev/video0`. The website bridge opens the same USB device and runs a face match only after a one-frame recognition request.
+
+## Pair the live USB camera with Memora
+
+1. Deploy the updated website and set `PI_CAPTURE_TOKEN` in Vercel. Generate a separate random token of at least 32 characters, then put the identical value in the Pi's private environment file. Keep it out of GitHub and chat.
+2. Set the Pi's Wi-Fi to `Shepl` with Raspberry Pi Imager or NetworkManager and confirm it reconnects after reboot. NetworkManager stores the Wi-Fi credentials; do not put them in the service unit.
+3. In Memora, sign into the account that will own this shared Pi, open **Recognition**, enter the pairing code printed by the Pi service log, and select **Pair Raspberry Pi**. The current pairing lasts 15 minutes; another account must first disconnect the current pairing.
+4. Press **Start live preview**. While the browser page is open, it renews a short preview lease. The Pi uploads a 320×240 JPEG about once per second only during that preview. The website keeps only the newest frame temporarily; it expires after 30 seconds. Press **Stop live preview** or disconnect the Pi to stop sending frames.
+5. For face enrollment, open **People**, enter the person's name and relationship, then choose **Capture and save with Raspberry Pi**. For recognition, press **Recognize with Raspberry Pi**. These buttons capture one frame and return the result to the signed-in account's history. Face images are processed in memory; the saved biometric representation is the face template.
+
+Conversation recording remains in the website: after reviewing a recognition result and getting everyone's consent, allow the browser to use the laptop/phone microphone. The Pi's 3.5 mm headphone jack is output-only. A microphone built into the USB webcam can be used by Pi software, but it is separate from the browser's microphone permission flow.
 
 ## Validate the 2-second requirement
 
 Run at least 30 trials on the actual Pi 3, with the final camera, battery, speaker, distance, lighting, and enrolled gallery. The current `response_ms` log starts after the camera frame is captured and stops after matching, before the `aplay` process is launched; it does not measure camera-capture time or actual acoustic onset. To verify the capstone requirement, add a capture-start marker and measure the first audible reminder (for example, with a microphone/loopback timestamp), then report p95 and maximum from that full end-to-end CSV. Maximum must be <= 2 seconds. Keep the runtime JSON/CSV as component evidence, not as full camera-to-audio proof. Do not use the laptop CPU chart as Pi proof.
 
-Test offline operation separately: disconnect Wi-Fi, identify an enrolled face, play its WAV, and confirm the app continues to return unknown/no-face outcomes safely. Reconnect Wi-Fi and confirm only queued device status, unknown-result status, and response time are synced. The Pi does not upload images, face embeddings, or names through the event-sync endpoint.
+Test offline operation separately: disconnect Wi-Fi and confirm the local Pi functions still work with locally enrolled templates. The separate device-event sync endpoint does not carry camera frames, face embeddings, or names; the explicit live-preview endpoint does send temporary low-resolution frames while preview is active.
 
-## Optional event sync and systemd
+## Auto-start after connecting to Shepl Wi-Fi
 
-Create `/etc/face-memory-pi.env` with file permissions `0600`:
-
-```dotenv
-FACE_MEMORY_PI_DB=/home/pi/.local/share/face-memory/face-memory.sqlite3
-FACE_MEMORY_PI_AUDIO_DIR=/home/pi/.local/share/face-memory/audio
-FACE_MEMORY_DEVICE_ID=pi3-capstone-demo
-FACE_MEMORY_SYNC_URL=https://dementia-face-memory-capstone.vercel.app
-FACE_MEMORY_DEVICE_TOKEN=configure-a-unique-device-sync-token-on-the-server
-```
-
-Set a unique device token in the server environment; do not paste an actual token into this file in the public repository. Install the systemd unit from `pi/systemd/face-memory-pi.service`, update its `User=` and paths for the chosen account, and then run:
+Install the code in `/opt/face-memory`, create a Python environment that can use OS OpenCV packages, and install the pinned model files. Then create a private file for the Pi's `dementia` account (replace the URL only if your production domain differs):
 
 ```bash
+sudo install -m 600 /dev/null /etc/face-memory-pi-dementia.env
+sudo nano /etc/face-memory-pi-dementia.env
+```
+
+Put these settings in that file, using the exact same `PI_CAPTURE_TOKEN` value configured in Vercel:
+
+```dotenv
+FACE_MEMORY_SYNC_URL=https://dementia-face-memory-capstone.vercel.app
+PI_CAPTURE_TOKEN=PASTE_THE_SAME_RANDOM_TOKEN_AS_VERCEL
+```
+
+Install and start the per-user service template:
+
+```bash
+sudo cp /opt/face-memory/pi/systemd/face-memory-pi.service /etc/systemd/system/face-memory-pi@.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now face-memory-pi
-sudo systemctl status face-memory-pi
-sudo journalctl -u face-memory-pi -f
+sudo systemctl enable --now face-memory-pi@dementia.service
+sudo systemctl status face-memory-pi@dementia.service
+sudo journalctl -u face-memory-pi@dementia.service -f
+```
+
+The daemon starts after the network is online and restarts if Wi-Fi or the website is temporarily unreachable. It prints a pairing code in its log. Once deployed and paired, it reconnects automatically whenever `Shepl` Wi-Fi returns. Live frames still require the signed-in account holder to start preview in Memora. To stop and disable it:
+
+```bash
+sudo systemctl disable --now face-memory-pi@dementia.service
 ```
 
 ## Raspberry Pi references

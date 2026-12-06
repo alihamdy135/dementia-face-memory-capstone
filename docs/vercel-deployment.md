@@ -23,10 +23,11 @@ Set these variables for the environments you will deploy. Use separate random se
 | `MONGODB_DB` | `dementia_face_memory` | Next.js app |
 | `SESSION_SECRET` | A unique random secret, at least 32 random bytes. Do not reuse the example or local development value. | Next.js app |
 | `DEVICE_SYNC_TOKEN` | A separate long random token for optional Raspberry Pi event sync. | Next.js app |
+| `PI_CAPTURE_TOKEN` | A separate random secret of at least 32 characters. Use the exact same value in Vercel and the paired Raspberry Pi's private environment file. | Next.js app and Raspberry Pi |
 | `MODEL_SERVICE_TOKEN` | A long random token; set the identical value for Next.js and the `face-model` service. | Next.js app and face model |
 | `MODEL_SERVICE_URL` | Provided automatically by the service binding in `vercel.json`. Do not set this manually in Vercel. | Next.js app |
 
-Generate a random secret locally and paste it directly into the Vercel value field. Never put secrets in GitHub, `vercel.json`, a source file, or a message:
+Generate a separate random secret for each variable locally and paste it directly into the Vercel value field. Never put secrets in GitHub, `vercel.json`, a source file, or a message:
 
 ```bash
 python3 -c 'import secrets; print(secrets.token_hex(32))'
@@ -41,6 +42,8 @@ mongodb+srv://<database-user>:<url-encoded-password>@<cluster-host>/dementia_fac
 The Atlas password must be URL-encoded if it contains reserved characters. Do not share the completed URI in chat or commit it. In the Vercel import form, the variable name is `MONGODB_URI` and the complete URI goes in its **Value** field.
 
 The Dockerfile listens on port 80 by default, matching Vercel's container routing. `docker-compose.yml` overrides the port for local container use.
+
+For the Raspberry Pi webcam bridge, deploy the updated website with `PI_CAPTURE_TOKEN` configured before starting the Pi service. Pairing assigns the shared Pi to one signed-in account at a time. In **Recognition**, the account holder must explicitly start the preview; the Pi then sends a 320×240 JPEG about once per second while the preview lease is active. Only the newest preview frame is buffered in MongoDB and its record expires after 30 seconds. Stop the preview or disconnect the Pi to stop sending frames. Recognition and enrollment are separate one-frame actions.
 
 ## Atlas network access
 
