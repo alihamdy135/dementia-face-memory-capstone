@@ -7,10 +7,11 @@ type Recognition = {
   status: string; person: { id: string; name: string; relationship: string } | null; score: number;
   model_version: string; thresholdStatus?: string;
 };
-type Memory = { id: string; personName?: string; content: string; createdAt: string };
+type Memory = { id: string; personName?: string; content: string; createdAt: string; hasRecording?: boolean };
 type AppData = { people: Person[]; recognitions: Array<{ id: string; status: string; personName: string | null; createdAt: string }>; memories: Memory[] };
 
 const emptyData: AppData = { people: [], recognitions: [], memories: [] };
+const MAX_RECORDING_BYTES = 4 * 1024 * 1024;
 const statusLabels: Record<string, string> = {
   known: "Known person", unknown: "Unknown person", ambiguous: "Uncertain match",
   no_face: "No face detected", multiple_faces: "Multiple faces detected", invalid_image: "Invalid image",
@@ -41,6 +42,9 @@ function errorLabel(code: string) {
     pi_capture_expired: "The Pi did not respond in time. Check its connection and try again.",
     invalid_speech_text: "The transcript is empty or too long to send to the Pi speaker.",
     pi_speech_failed: "The Pi could not speak the transcript. Check espeak-ng and its speaker connection.",
+    recording_required: "Make a recording before saving this conversation.",
+    recording_too_large: "This recording is over 4 MB. Record a shorter clip, then try again.",
+    invalid_audio: "The recording format could not be read. Please record again in this browser.",
     capture_failed: "The Pi could not capture or process the frame.",
     name_and_relationship_required: "Enter the person’s name and relationship first.",
     pi_enrollment_unavailable: "This profile could not accept the template. Check that it still exists and uses the current model.",
@@ -146,10 +150,12 @@ export default function Home() {
   const [recording, setRecording] = useState(false);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState("");
   const [transcript, setTranscript] = useState("");
+  const [conversationMemories, setConversationMemories] = useState<Memory[]>([]);
   const [selectedPerson, setSelectedPerson] = useState("");
   const [selectedMemories, setSelectedMemories] = useState<Memory[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordedAudioBlobRef = useRef<Blob | null>(null);
   const recordedAudioUrlRef = useRef("");
   const deviceVideoRef = useRef<HTMLVideoElement | null>(null);
   const deviceCameraStreamRef = useRef<MediaStream | null>(null);
@@ -164,6 +170,15 @@ export default function Home() {
   }, []);
 
   useEffect(() => { void loadWorkspace(); }, [loadWorkspace]);
+
+  useEffect(() => {
+    if (!user || page !== "memories") return;
+    let cancelled = false;
+    void api<{ memories: Memory[] }>("/api/memories")
+      .then(({ memories }) => { if (!cancelled) setConversationMemories(memories); })
+      .catch((error) => { if (!cancelled) setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error")); });
+    return () => { cancelled = true; };
+  }, [user, page]);
 
   useEffect(() => {
     if (!user || (page !== "people" && page !== "recognize")) return;
@@ -263,6 +278,7 @@ export default function Home() {
     deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     deviceCameraStreamRef.current = null;
     setDeviceCameraActive(false);
+    recordedAudioBlobRef.current = null;
     if (recordedAudioUrlRef.current) URL.revokeObjectURL(recordedAudioUrlRef.current);
     recordedAudioUrlRef.current = "";
     setRecordedAudioUrl("");
@@ -529,7 +545,13 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : undefined });
       recorderRef.current = recorder; audioChunksRef.current = [];
-      recorder.ondataavailable = (event) => { if (event.data.size) audioChunksRef.current.push(event.data); };
+      let recordingBytes = 0;
+      recorder.ondataavailable = (event) => {
+        if (!event.data.size) return;
+        audioChunksRef.current.push(event.data);
+        recordingBytes += event.data.size;
+        if (recordingBytes > MAX_RECORDING_BYTES && recorder.state === "recording") recorder.stop();
+      };
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop()); setRecording(false); setBusy(true);
         try {
@@ -537,24 +559,42 @@ export default function Home() {
           if (recordedAudioUrlRef.current) URL.revokeObjectURL(recordedAudioUrlRef.current);
           recordedAudioUrlRef.current = URL.createObjectURL(audio);
           setRecordedAudioUrl(recordedAudioUrlRef.current);
+          if (audio.size > MAX_RECORDING_BYTES) {
+            recordedAudioBlobRef.current = null;
+            setNotice(errorLabel("recording_too_large"));
+            return;
+          }
+          recordedAudioBlobRef.current = audio;
           const form = new FormData(); form.append("audio", audio, "recording.webm");
           const response = await api<{ text: string }>("/api/transcribe", { method: "POST", body: form });
           setTranscript(response.text); setNotice("Review and edit the transcript before saving.");
         } catch (error) { setNotice(errorLabel(error instanceof Error ? error.message : "transcription_unavailable")); }
         finally { audioChunksRef.current = []; setBusy(false); }
       };
-      recorder.start(); setRecording(true); setNotice("Recording. Select Stop when you’re done.");
+      recorder.start(1000); setRecording(true); setNotice("Recording. Select Stop when you’re done.");
     } catch { setNotice("We could not access the microphone. Check your browser permissions."); }
   }
 
   function stopRecording() { if (recorderRef.current?.state === "recording") recorderRef.current.stop(); }
 
-  async function saveTranscript() {
-    if (!confirmedPerson || !transcript.trim()) return;
+  async function saveConversation() {
+    if (!confirmedPerson) return;
+    const audio = recordedAudioBlobRef.current;
+    if (!audio) { setNotice(errorLabel("recording_required")); return; }
+    if (transcript.trim().length > 5000) { setNotice("The transcript is too long. Shorten it before saving."); return; }
     setBusy(true);
     try {
-      await api("/api/memories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ personId: confirmedPerson.id, content: transcript.trim() }) });
-      setTranscript(""); setConfirmedPerson(null); setConsent(false); setNotice("Transcript saved to this person’s history."); await refreshData();
+      const form = new FormData();
+      form.append("personId", confirmedPerson.id);
+      form.append("content", transcript.trim());
+      const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+      form.append("audio", audio, `conversation.${extension}`);
+      await api("/api/memories", { method: "POST", body: form });
+      recordedAudioBlobRef.current = null;
+      const savedTranscript = Boolean(transcript.trim());
+      setTranscript(""); setConfirmedPerson(null); setConsent(false);
+      setNotice(savedTranscript ? "Recording and transcript saved in Conversations with a timestamp." : "Recording saved in Conversations with a timestamp. You can add or review its transcript later.");
+      await refreshData();
     } catch (error) { setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error")); }
     finally { setBusy(false); }
   }
@@ -589,8 +629,9 @@ export default function Home() {
     {piPaired ? <button type="button" className="button quiet" disabled={busy || recording}
       onClick={() => void changePiPairing("unpair")}>Disconnect Raspberry Pi</button> : <>
       <label>Raspberry Pi pairing code<input value={piCode} maxLength={16} autoComplete="off"
-        spellCheck={false} onChange={(event) => setPiCode(event.target.value)} /></label>
-      <small>Enter the temporary code printed by the Pi. It rotates every two minutes to protect camera access.</small>
+        spellCheck={false} placeholder="16-character code from the Pi" onChange={(event) => setPiCode(event.target.value)} /></label>
+      <small>Enter the current 16-character code printed in the Pi service log. It rotates every two minutes; `123` is too short to pair.</small>
+      {piCode.trim().length > 0 && !/^[a-f0-9]{16}$/i.test(piCode.trim()) && <small role="status">The code must contain exactly 16 hexadecimal characters (0–9 and A–F).</small>}
       {piInUse && <small>The Raspberry Pi is paired with another account.</small>}
       <button type="button" className="button secondary" disabled={busy || recording || !/^[a-f0-9]{16}$/i.test(piCode.trim())}
         onClick={() => void changePiPairing("pair")}>Pair Raspberry Pi</button>
@@ -697,11 +738,11 @@ export default function Home() {
           </>}
           <div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
           {result && <div className={`result-card result-${result.status}`} role="status"><span className="result-symbol">{result.status === "known" ? "✓" : result.status === "unknown" ? "?" : "!"}</span><div className="result-copy"><span className="eyebrow">Recognition result</span><h3>{statusLabels[result.status] ?? errorLabel(result.status)}</h3>{result.person && <><strong>{result.person.name}</strong><p>Relationship: {result.person.relationship}</p>{result.thresholdStatus === "provisional_not_calibrated" && <small className="warning-note">This workspace uses a provisional matching threshold.</small>}</>}</div>{result.person && !confirmedPerson && <button className="button secondary" onClick={() => void confirmRecognition()}>Confirm identity</button>}</div>}
-          {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <><button className="button secondary" disabled={!piPaired || busy || recording} onClick={() => void speakOnPi(transcript)}><Icon name="volume" /> Speak on Pi speaker</button><button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button></>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">The microphone recording stays temporarily in this browser for playback. Only the transcript is saved to history.</small></section>}
-          {recordedAudioUrl && <section className="recording-playback-card"><strong>Listen to the original recording</strong><audio controls preload="metadata" src={recordedAudioUrl}>Your browser cannot play this recording.</audio><small className="muted">Use the player to hear the recording through this device’s speaker or headphones. The original audio is cleared when you leave Recognition.</small></section>}
+          {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded agrees to save the audio and transcript to this account.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <button className="button secondary" disabled={!piPaired || busy || recording} onClick={() => void speakOnPi(transcript)}><Icon name="volume" /> Speak transcript on Pi</button>}{recordedAudioUrl && <button className="button secondary" disabled={busy || recording} onClick={() => void saveConversation()}>Save recording{transcript ? " and transcript" : ""}</button>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">Recordings are limited to 4 MB each. The transcript is included when transcription succeeds.</small></section>}
+          {recordedAudioUrl && <section className="recording-playback-card"><strong>Listen to the original recording</strong><audio controls preload="metadata" src={recordedAudioUrl}>Your browser cannot play this recording.</audio><small className="muted">This player uses your device’s selected speaker or headphones. Saved recordings are available in Conversations.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}
 
-      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">REVIEWED TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{data.memories.length} saved</span></div>{data.memories.length ? <div className="conversation-list">{data.memories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong><p>{item.content}</p><small>{new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small><div className="conversation-playback-actions"><button className="button secondary" type="button" onClick={() => listenToTranscriptHere(item.content)}><Icon name="volume" /> Listen here</button><button className="button secondary" type="button" disabled={!piPaired || busy} onClick={() => void speakOnPi(item.content)}><Icon name="volume" /> Speak on Pi speaker</button></div></div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No notes yet</strong><span>After confirming a match, you can record a voice note with permission.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
+      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">SAVED RECORDINGS &amp; TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{conversationMemories.length} saved</span></div>{conversationMemories.length ? <div className="conversation-list">{conversationMemories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong>{item.content ? <p>{item.content}</p> : <p className="muted">Audio recording saved; transcript is unavailable.</p>}<small>Saved {new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small>{item.hasRecording ? <audio className="conversation-recording" controls preload="none" src={`/api/memories?audioId=${encodeURIComponent(item.id)}`}>Your browser cannot play this recording.</audio> : <small className="muted">This older note has no saved audio recording.</small>}{item.content && <div className="conversation-playback-actions"><button className="button secondary" type="button" onClick={() => listenToTranscriptHere(item.content)}><Icon name="volume" /> Listen to transcript</button><button className="button secondary" type="button" disabled={!piPaired || busy} onClick={() => void speakOnPi(item.content)}><Icon name="volume" /> Speak transcript on Pi</button></div>}</div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No recordings yet</strong><span>After confirming a match and getting permission, record a conversation to save its audio, transcript, and timestamp here.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
       <footer className="page-footer"><span>Memora <i /> Local Capstone prototype</span><span>Face matches are suggestions. Confirm the identity before recording.</span></footer>
     </main>
   </div>;
