@@ -305,6 +305,10 @@ p { overflow-wrap: anywhere; }
 .consent-row input { accent-color: var(--violet); flex: none; }
 .transcript-label { margin-top: 13px; }
 .record-card > .muted { display: block; margin-top: 7px; font-size: .77rem; }
+.recording-playback-card { display: grid; gap: 7px; margin-top: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: #fbf7ff; }
+.recording-playback-card strong { font-size: .88rem; }
+.recording-playback-card audio { display: block; width: 100%; min-height: 38px; }
+.recording-playback-card .muted { font-size: .76rem; line-height: 1.5; }
 .recognition-aside { background: #f1e8fb; border-color: #e6d8f1; }
 .recognition-aside h2 { font: 500 2.1rem/1.03 var(--heading); letter-spacing: -.045em; margin: 6px 0 15px; }
 .aside-illustration { display: grid; place-items: center; position: relative; height: 105px; margin: -2px 0 13px; }
@@ -326,6 +330,8 @@ p { overflow-wrap: anywhere; }
 .conversation-item strong { font-size: .9rem; }
 .conversation-item p { font-size: .85rem; color: var(--ink); line-height: 1.6; margin: 3px 0; }
 .conversation-item small { color: var(--muted); font-size: .76rem; }
+.conversation-playback-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.conversation-playback-actions .button { min-height: 36px; padding: 7px 10px; font-size: .78rem; }
 
 @media (max-width: 1000px) {
   .app-shell { grid-template-columns: 190px minmax(0, 1fr); }
