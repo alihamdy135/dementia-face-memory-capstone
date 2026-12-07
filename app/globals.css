@@ -330,6 +330,7 @@ p { overflow-wrap: anywhere; }
 .conversation-item strong { font-size: .9rem; }
 .conversation-item p { font-size: .85rem; color: var(--ink); line-height: 1.6; margin: 3px 0; }
 .conversation-item small { color: var(--muted); font-size: .76rem; }
+.conversation-recording { display: block; width: min(100%, 430px); min-height: 38px; margin-top: 8px; }
 .conversation-playback-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
 .conversation-playback-actions .button { min-height: 36px; padding: 7px 10px; font-size: .78rem; }
 
