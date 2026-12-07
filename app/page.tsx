@@ -39,6 +39,8 @@ function errorLabel(code: string) {
     pi_pairing_in_use_or_used: "The Pi is in use or that code was already used. Disconnect the previous account and use a fresh code.",
     pi_capture_busy: "A Pi capture is already in progress.",
     pi_capture_expired: "The Pi did not respond in time. Check its connection and try again.",
+    invalid_speech_text: "The transcript is empty or too long to send to the Pi speaker.",
+    pi_speech_failed: "The Pi could not speak the transcript. Check espeak-ng and its speaker connection.",
     capture_failed: "The Pi could not capture or process the frame.",
     name_and_relationship_required: "Enter the person’s name and relationship first.",
     pi_enrollment_unavailable: "This profile could not accept the template. Check that it still exists and uses the current model.",
@@ -62,6 +64,7 @@ function Icon({ name }: { name: string }) {
     plus: "M12 5v14M5 12h14",
     arrow: "M5 12h14m-7-7 7 7-7 7",
     mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Zm-7 9a7 7 0 0 0 14 0M12 18v4m-4 0h8",
+    volume: "M11 5 6 9H2v6h4l5 4V5Zm4 4a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12",
     shield: "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Zm-3-11 2 2 4-4",
     logout: "M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7",
     close: "M18 6 6 18M6 6l12 12",
@@ -141,11 +144,13 @@ export default function Home() {
   const [confirmedPerson, setConfirmedPerson] = useState<{ id: string; name: string; relationship: string } | null>(null);
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [recordedAudioUrl, setRecordedAudioUrl] = useState("");
   const [transcript, setTranscript] = useState("");
   const [selectedPerson, setSelectedPerson] = useState("");
   const [selectedMemories, setSelectedMemories] = useState<Memory[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordedAudioUrlRef = useRef("");
   const deviceVideoRef = useRef<HTMLVideoElement | null>(null);
   const deviceCameraStreamRef = useRef<MediaStream | null>(null);
 
@@ -249,6 +254,8 @@ export default function Home() {
   useEffect(() => () => {
     deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     deviceCameraStreamRef.current = null;
+    if (recordedAudioUrlRef.current) URL.revokeObjectURL(recordedAudioUrlRef.current);
+    window.speechSynthesis?.cancel();
   }, []);
 
   useEffect(() => {
@@ -256,6 +263,10 @@ export default function Home() {
     deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     deviceCameraStreamRef.current = null;
     setDeviceCameraActive(false);
+    if (recordedAudioUrlRef.current) URL.revokeObjectURL(recordedAudioUrlRef.current);
+    recordedAudioUrlRef.current = "";
+    setRecordedAudioUrl("");
+    window.speechSynthesis?.cancel();
   }, [page, user]);
 
   const refreshData = useCallback(async () => {
@@ -348,6 +359,49 @@ export default function Home() {
       if (result) return result;
     }
     throw new Error("pi_capture_expired");
+  }
+
+  async function speakOnPi(text: string) {
+    const cleanText = text.trim();
+    if (!cleanText || busy || recording) return;
+    if (cleanText.length > 1200) {
+      setNotice("Shorten the transcript to 1,200 characters or fewer before sending it to the Pi speaker.");
+      return;
+    }
+    if (!piPaired) {
+      setNotice("Select Raspberry Pi above and pair it before using its speaker.");
+      return;
+    }
+    setBusy(true); setNotice("Sending the transcript to the Raspberry Pi speaker…");
+    try {
+      const { id } = await api<{ id: string }>("/api/pi-capture", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "speak", text: cleanText }), signal: AbortSignal.timeout(10000),
+      });
+      const deadline = Date.now() + 115000;
+      while (Date.now() < deadline) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 1000));
+        const { result: speech } = await api<{ result: Recognition | null }>(
+          `/api/pi-capture?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10000) },
+        );
+        if (!speech) continue;
+        if (speech.status === "spoken") setNotice("The Raspberry Pi finished speaking the saved transcript.");
+        else throw new Error("pi_speech_failed");
+        return;
+      }
+      throw new Error("pi_capture_expired");
+    } catch (error) {
+      setNotice(errorLabel(error instanceof Error ? error.message : "pi_speech_failed"));
+    } finally { setBusy(false); }
+  }
+
+  function listenToTranscriptHere(text: string) {
+    if (!("speechSynthesis" in window)) {
+      setNotice("This browser does not support spoken transcript playback.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   }
 
   async function captureWithPi() {
@@ -479,7 +533,11 @@ export default function Home() {
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop()); setRecording(false); setBusy(true);
         try {
-          const form = new FormData(); form.append("audio", new Blob(audioChunksRef.current, { type: recorder.mimeType }), "recording.webm");
+          const audio = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+          if (recordedAudioUrlRef.current) URL.revokeObjectURL(recordedAudioUrlRef.current);
+          recordedAudioUrlRef.current = URL.createObjectURL(audio);
+          setRecordedAudioUrl(recordedAudioUrlRef.current);
+          const form = new FormData(); form.append("audio", audio, "recording.webm");
           const response = await api<{ text: string }>("/api/transcribe", { method: "POST", body: form });
           setTranscript(response.text); setNotice("Review and edit the transcript before saving.");
         } catch (error) { setNotice(errorLabel(error instanceof Error ? error.message : "transcription_unavailable")); }
@@ -532,6 +590,7 @@ export default function Home() {
       onClick={() => void changePiPairing("unpair")}>Disconnect Raspberry Pi</button> : <>
       <label>Raspberry Pi pairing code<input value={piCode} maxLength={16} autoComplete="off"
         spellCheck={false} onChange={(event) => setPiCode(event.target.value)} /></label>
+      <small>Enter the temporary code printed by the Pi. It rotates every two minutes to protect camera access.</small>
       {piInUse && <small>The Raspberry Pi is paired with another account.</small>}
       <button type="button" className="button secondary" disabled={busy || recording || !/^[a-f0-9]{16}$/i.test(piCode.trim())}
         onClick={() => void changePiPairing("pair")}>Pair Raspberry Pi</button>
@@ -638,10 +697,11 @@ export default function Home() {
           </>}
           <div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
           {result && <div className={`result-card result-${result.status}`} role="status"><span className="result-symbol">{result.status === "known" ? "✓" : result.status === "unknown" ? "?" : "!"}</span><div className="result-copy"><span className="eyebrow">Recognition result</span><h3>{statusLabels[result.status] ?? errorLabel(result.status)}</h3>{result.person && <><strong>{result.person.name}</strong><p>Relationship: {result.person.relationship}</p>{result.thresholdStatus === "provisional_not_calibrated" && <small className="warning-note">This workspace uses a provisional matching threshold.</small>}</>}</div>{result.person && !confirmedPerson && <button className="button secondary" onClick={() => void confirmRecognition()}>Confirm identity</button>}</div>}
-          {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">Only the transcript is saved after you review and confirm it.</small></section>}
+          {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <><button className="button secondary" disabled={!piPaired || busy || recording} onClick={() => void speakOnPi(transcript)}><Icon name="volume" /> Speak on Pi speaker</button><button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button></>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">The microphone recording stays temporarily in this browser for playback. Only the transcript is saved to history.</small></section>}
+          {recordedAudioUrl && <section className="recording-playback-card"><strong>Listen to the original recording</strong><audio controls preload="metadata" src={recordedAudioUrl}>Your browser cannot play this recording.</audio><small className="muted">Use the player to hear the recording through this device’s speaker or headphones. The original audio is cleared when you leave Recognition.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}
 
-      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">REVIEWED TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{data.memories.length} saved</span></div>{data.memories.length ? <div className="conversation-list">{data.memories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong><p>{item.content}</p><small>{new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small></div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No notes yet</strong><span>After confirming a match, you can record a voice note with permission.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
+      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">REVIEWED TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{data.memories.length} saved</span></div>{data.memories.length ? <div className="conversation-list">{data.memories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong><p>{item.content}</p><small>{new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small><div className="conversation-playback-actions"><button className="button secondary" type="button" onClick={() => listenToTranscriptHere(item.content)}><Icon name="volume" /> Listen here</button><button className="button secondary" type="button" disabled={!piPaired || busy} onClick={() => void speakOnPi(item.content)}><Icon name="volume" /> Speak on Pi speaker</button></div></div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No notes yet</strong><span>After confirming a match, you can record a voice note with permission.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
       <footer className="page-footer"><span>Memora <i /> Local Capstone prototype</span><span>Face matches are suggestions. Confirm the identity before recording.</span></footer>
     </main>
   </div>;
