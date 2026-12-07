@@ -23,7 +23,7 @@ Use a fresh Raspberry Pi OS Lite 32-bit card for the most compatible Pi 3 setup.
 sudo apt update
 sudo apt full-upgrade -y
 sudo apt install -y python3-venv python3-pip python3-numpy python3-opencv \
-  python3-picamera2 ffmpeg alsa-utils sqlite3 git v4l-utils
+  python3-picamera2 ffmpeg alsa-utils espeak-ng sqlite3 git v4l-utils
 ```
 
 Check that the installed OpenCV exposes both required face APIs before downloading or running anything:
@@ -95,11 +95,11 @@ For an interactive local run, use `.venv/bin/python pi/face_memory_pi.py --usb-c
 
 1. Deploy the updated website and set `PI_CAPTURE_TOKEN` in Vercel. Generate a separate random token of at least 32 characters, then put the identical value in the Pi's private environment file. Keep it out of GitHub and chat.
 2. Set the Pi's Wi-Fi to `Shepl` with Raspberry Pi Imager or NetworkManager and confirm it reconnects after reboot. NetworkManager stores the Wi-Fi credentials; do not put them in the service unit.
-3. In Memora, sign into the account that will own this shared Pi, open **Recognition**, enter the pairing code printed by the Pi service log, and select **Pair Raspberry Pi**. The current pairing lasts 15 minutes; another account must first disconnect the current pairing.
+3. In Memora, sign into the account that will own this shared Pi, open **Recognition**, enter the pairing code printed by the Pi service log, and select **Pair Raspberry Pi**. The code rotates every two minutes, and the current pairing lasts 15 minutes; another account must first disconnect the current pairing. Do not replace it with a fixed PIN such as `123` because the code grants access to the shared Pi camera.
 4. Press **Start live preview**. While the browser page is open, it renews a short preview lease. The Pi uploads a 160×120 JPEG up to twice per second only during that preview. Face recognition uses the USB webcam's full 1280×720 capture mode; processing may be slower on the Pi 3. The website keeps only the newest frame temporarily; it expires after 30 seconds. Press **Stop live preview** or disconnect the Pi to stop sending frames.
 5. For face enrollment, open **People**, enter the person's name and relationship, then choose **Capture and save with Raspberry Pi**. For recognition, press **Recognize with Raspberry Pi**. These buttons capture one frame and return the result to the signed-in account's history. Face images are processed in memory; the saved biometric representation is the face template.
 
-Conversation recording remains in the website: after reviewing a recognition result and getting everyone's consent, allow the browser to use the laptop/phone microphone. The Pi's 3.5 mm headphone jack is output-only. A microphone built into the USB webcam can be used by Pi software, but it is separate from the browser's microphone permission flow.
+Conversation recording remains in the website: after reviewing a recognition result and getting everyone's consent, allow the browser to use the laptop/phone microphone. The original clip is kept temporarily in that browser session so the user can play it through the laptop/phone speaker or headphones; the clip is cleared when leaving Recognition and is not saved in the cloud. Only the reviewed transcript is saved in conversation history. **Listen here** uses browser speech synthesis; **Speak on Pi speaker** sends the transcript to the paired Pi, where `espeak-ng` synthesizes it through the Pi's 3.5 mm audio output. This Pi playback is spoken transcript, not the original recording. The Pi's 3.5 mm headphone jack is output-only. A microphone built into the USB webcam can be used by Pi software, but it is separate from the browser's microphone permission flow.
 
 ## Validate the 2-second requirement
 
