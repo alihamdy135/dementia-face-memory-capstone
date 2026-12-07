@@ -127,6 +127,8 @@ export default function Home() {
   const [piPreviewBusy, setPiPreviewBusy] = useState(false);
   const [piPreviewFrame, setPiPreviewFrame] = useState("");
   const [piPreviewStatus, setPiPreviewStatus] = useState("Start the preview to see the Raspberry Pi camera.");
+  const [recognitionSource, setRecognitionSource] = useState<"pi" | "device">("pi");
+  const [deviceCameraActive, setDeviceCameraActive] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -144,6 +146,8 @@ export default function Home() {
   const [selectedMemories, setSelectedMemories] = useState<Memory[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const deviceVideoRef = useRef<HTMLVideoElement | null>(null);
+  const deviceCameraStreamRef = useRef<MediaStream | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     const [me, dashboard] = await Promise.all([
@@ -227,7 +231,7 @@ export default function Home() {
   }, [piPreview]);
 
   useEffect(() => {
-    if (!piPreview || (page === "recognize" && piPaired && user)) return;
+    if (!piPreview || (page === "recognize" && recognitionSource === "pi" && piPaired && user)) return;
     if (piPreview) {
       setPiPreview(false);
       setPiPreviewFrame("");
@@ -236,11 +240,23 @@ export default function Home() {
         body: JSON.stringify({ mode: "stop" }), keepalive: true,
       }).catch(() => undefined);
     }
-  }, [piPreview, page, piPaired, user]);
+  }, [piPreview, page, piPaired, user, recognitionSource]);
 
   useEffect(() => () => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
   }, []);
+
+  useEffect(() => () => {
+    deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    deviceCameraStreamRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (page === "recognize" && user) return;
+    deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    deviceCameraStreamRef.current = null;
+    setDeviceCameraActive(false);
+  }, [page, user]);
 
   const refreshData = useCallback(async () => {
     const next = await api<AppData>("/api/dashboard");
@@ -361,6 +377,71 @@ export default function Home() {
     } catch (error) {
       setNotice(errorLabel(error instanceof Error ? error.message : "camera_frame_waiting"));
     } finally { setPiPreviewBusy(false); }
+  }
+
+  function stopDeviceCamera() {
+    deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    deviceCameraStreamRef.current = null;
+    if (deviceVideoRef.current) deviceVideoRef.current.srcObject = null;
+    setDeviceCameraActive(false);
+  }
+
+  async function startDeviceCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setNotice("This browser cannot open a camera. Use HTTPS or choose a photo instead.");
+      return;
+    }
+    if (piPreview) await changePiPreview(false);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: false,
+      });
+      if (page !== "recognize" || !user || recognitionSource !== "device") {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      deviceCameraStreamRef.current = stream;
+      if (deviceVideoRef.current) {
+        deviceVideoRef.current.srcObject = stream;
+        await deviceVideoRef.current.play();
+      }
+      setDeviceCameraActive(true);
+      setNotice("");
+    } catch (error) {
+      stopDeviceCamera();
+      const name = error instanceof DOMException ? error.name : "";
+      setNotice(name === "NotAllowedError"
+        ? "Camera permission was denied. Allow camera access in your browser settings, or choose a photo."
+        : name === "NotFoundError"
+          ? "No camera was found on this device. Choose a photo or use the Raspberry Pi camera."
+          : "The device camera could not be opened. Close other apps using it and try again.");
+    }
+  }
+
+  async function chooseRecognitionSource(source: "pi" | "device") {
+    if (source === recognitionSource) return;
+    if (source === "pi") stopDeviceCamera();
+    setRecognitionSource(source);
+    setNotice("");
+  }
+
+  async function recognizeDeviceCameraFrame() {
+    const video = deviceVideoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      setNotice("The camera is starting. Wait a moment, then capture again.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (!image) {
+      setNotice("Could not capture an image from this camera. Try again or choose a photo.");
+      return;
+    }
+    await recognizeImage(image, "device-camera.jpg");
   }
 
   async function enrollWithPi() {
@@ -521,15 +602,41 @@ export default function Home() {
           {selectedPerson && <section className="panel selected-memories"><div className="panel-heading"><div><span className="eyebrow">PERSONAL HISTORY</span><h2>{data.people.find((person) => person.id === selectedPerson)?.name}</h2></div><button className="icon-button" aria-label="Close history" onClick={() => setSelectedPerson("")}><Icon name="close" /></button></div>{selectedMemories.length ? selectedMemories.map((memory) => <p className="memory-row" key={memory.id}>{memory.content}<small>{new Date(memory.createdAt).toLocaleString("en-GB")}</small></p>) : <p className="muted">No conversations saved for this person yet.</p>}</section>}
         </div></section>}
 
-      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div><p className="muted">Use the USB webcam connected to the Raspberry Pi. Start preview to view it here, or capture one frame for recognition.</p>{piPairing}<div className={`camera-stage ${piPreviewFrame ? "live" : ""}`} aria-label="Raspberry Pi live camera preview">
-            {piPreviewFrame ? <img src={piPreviewFrame} alt="Live low-resolution frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
-            <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
+      {page === "recognize" && <section className="recognition-layout"><div className="panel recognition-panel"><div className="panel-heading"><div><span className="eyebrow">ONE FRAME AT A TIME</span><h2>Camera or photo</h2></div><span className="model-chip">YuNet · SFace</span></div>
+          <div className="camera-source-switch" role="group" aria-label="Choose camera source">
+            <button type="button" className={recognitionSource === "device" ? "selected" : ""} aria-pressed={recognitionSource === "device"} onClick={() => void chooseRecognitionSource("device")}>This device · no Pi</button>
+            <button type="button" className={recognitionSource === "pi" ? "selected" : ""} aria-pressed={recognitionSource === "pi"} onClick={() => void chooseRecognitionSource("pi")}>Raspberry Pi</button>
           </div>
-          <div className="camera-actions">
-            <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
-            <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button>
-          </div>
-          <div className="privacy-inline"><Icon name="shield" /><span>Frames are sent only while this preview is on and the Pi is paired. Memora buffers only the latest small frame, which expires after 30 seconds.</span></div><div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
+          {recognitionSource === "pi" ? <>
+            <p className="muted">Use the USB webcam connected to the Raspberry Pi. Pair the Pi to start preview or capture a full-resolution frame.</p>
+            {piPairing}
+            <div className={`camera-stage ${piPreviewFrame ? "live" : ""}`} aria-label="Raspberry Pi live camera preview">
+              {piPreviewFrame ? <img src={piPreviewFrame} alt="Live low-resolution frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
+              <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
+            </div>
+            <div className="camera-actions">
+              <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
+              <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button>
+            </div>
+            <div className="privacy-inline"><Icon name="shield" /><span>Live preview uses small temporary frames. Recognition requests a separate full-resolution image from the Pi.</span></div>
+          </> : <>
+            <p className="muted">Use the camera on this laptop, phone, or tablet. It runs only in this browser and does not need a Raspberry Pi.</p>
+            <div className={`camera-stage ${deviceCameraActive ? "live" : ""}`} aria-label="This device camera">
+              <video ref={deviceVideoRef} className="device-camera-video" autoPlay playsInline muted style={{ display: deviceCameraActive ? "block" : "none" }} />
+              {!deviceCameraActive && <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>Device camera is off</strong><span>Open it when you are ready to capture a face.</span></div>}
+              <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
+            </div>
+            <div className="camera-actions">
+              {!deviceCameraActive
+                ? <button className="button secondary" type="button" disabled={recording} onClick={() => void startDeviceCamera()}><Icon name="camera" /> Open this device camera</button>
+                : <>
+                  <button className="button secondary" type="button" disabled={busy || recording} onClick={stopDeviceCamera}>Stop camera</button>
+                  <button className="button primary" type="button" disabled={busy || recording} onClick={() => void recognizeDeviceCameraFrame()}><Icon name="camera" /> {busy ? "Working…" : "Capture and recognize"}</button>
+                </>}
+            </div>
+            <div className="privacy-inline"><Icon name="shield" /><span>The camera opens only after you click the button and allow browser access. Capture sends one image for recognition; it does not stream video.</span></div>
+          </>}
+          <div className="or-divider"><span>or upload a photo</span></div><label className="upload-box recognition-upload"><span className="upload-symbol"><Icon name="plus" /></span><span><strong>Choose a photo</strong><small>One file · One clearly visible face</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void recognizeImage(file, file.name); }} /></label>
           {result && <div className={`result-card result-${result.status}`} role="status"><span className="result-symbol">{result.status === "known" ? "✓" : result.status === "unknown" ? "?" : "!"}</span><div className="result-copy"><span className="eyebrow">Recognition result</span><h3>{statusLabels[result.status] ?? errorLabel(result.status)}</h3>{result.person && <><strong>{result.person.name}</strong><p>Relationship: {result.person.relationship}</p>{result.thresholdStatus === "provisional_not_calibrated" && <small className="warning-note">This workspace uses a provisional matching threshold.</small>}</>}</div>{result.person && !confirmedPerson && <button className="button secondary" onClick={() => void confirmRecognition()}>Confirm identity</button>}</div>}
           {confirmedPerson && <section className="record-card"><div className="record-heading"><div className="record-icon"><Icon name="mic" /></div><div><h3>Record a voice note</h3><p>Ask {confirmedPerson.name} for permission before recording.</p></div></div><label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Everyone being recorded has agreed to local transcription.</label><div className="record-actions">{!recording ? <button className="button primary" disabled={!consent || busy} onClick={() => void beginRecording()}><Icon name="mic" /> Start recording</button> : <button className="button danger" onClick={stopRecording}>Stop recording</button>}{transcript && <button className="button secondary" disabled={busy} onClick={() => void saveTranscript()}>Save transcript</button>}</div>{transcript && <label className="transcript-label">Review and edit transcript<textarea rows={4} dir="auto" value={transcript} onChange={(event) => setTranscript(event.target.value)} /></label>}<small className="muted">Only the transcript is saved after you review and confirm it.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}
