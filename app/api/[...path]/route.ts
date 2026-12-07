@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { ObjectId } from "mongodb";
+import { GridFSBucket, ObjectId } from "mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser, clearSession, hashPassword, setSession, verifyPassword } from "@/web/lib/auth";
 import { database } from "@/web/lib/db";
@@ -21,6 +21,7 @@ type PersonDocument = {
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 const objectId = (value: string) => ObjectId.isValid(value) ? new ObjectId(value) : null;
+const MAX_RECORDING_BYTES = 4 * 1024 * 1024;
 
 function modelError(error: unknown): NextResponse {
   if (!(error instanceof ModelError)) return json({ error: "model_unavailable" }, 503);
@@ -179,7 +180,7 @@ async function workspace(path: string[], method: string, request: NextRequest) {
     ]);
     return json({ people: peopleRows.map(safePerson), recognitions: recognitionRows.map((row) => ({
       id: row._id.toString(), status: row.status, personName: row.personName ?? null, score: row.score ?? null, createdAt: row.createdAt,
-    })), memories: memories.map((row) => ({ id: row._id.toString(), personName: row.personName, content: row.content, createdAt: row.createdAt })) });
+    })), memories: memories.map((row) => ({ id: row._id.toString(), personName: row.personName, content: row.content, createdAt: row.createdAt, hasRecording: row.audioFileId instanceof ObjectId })) });
   }
   if (path[0] === "recognize" && method === "POST") {
     const form = await request.formData();
@@ -209,28 +210,81 @@ async function workspace(path: string[], method: string, request: NextRequest) {
     } catch (error) { return modelError(error); }
   }
   if (path[0] === "memories" && method === "GET") {
+    const audioId = request.nextUrl.searchParams.get("audioId");
+    if (audioId) {
+      const memoryId = objectId(audioId);
+      if (!memoryId) return json({ error: "not_found" }, 404);
+      const memory = await db.collection("memories").findOne({ _id: memoryId, ownerId: user._id });
+      if (!memory || !(memory.audioFileId instanceof ObjectId)) return json({ error: "not_found" }, 404);
+      const chunks: Buffer[] = [];
+      try {
+        for await (const chunk of new GridFSBucket(db, { bucketName: "conversationRecordings" }).openDownloadStream(memory.audioFileId)) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+      } catch {
+        return json({ error: "recording_not_found" }, 404);
+      }
+      const audio = Buffer.concat(chunks);
+      return new NextResponse(new Uint8Array(audio), { headers: {
+        "content-type": typeof memory.audioContentType === "string" ? memory.audioContentType : "audio/webm",
+        "content-length": String(audio.byteLength),
+        "content-disposition": "inline",
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      } });
+    }
     const requestedId = request.nextUrl.searchParams.get("personId");
     const requestedObjectId = requestedId ? objectId(requestedId) : null;
     const person = requestedObjectId ? await db.collection("people").findOne({ _id: requestedObjectId, ownerId: user._id }) : null;
-    if (!person) return json({ memories: [] });
-    const memories = await db.collection("memories").find({ ownerId: user._id, personId: person._id }).sort({ createdAt: -1 }).limit(100).toArray();
-    return json({ memories: memories.map((item) => ({ id: item._id.toString(), content: item.content, createdAt: item.createdAt })) });
+    if (requestedId && !person) return json({ memories: [] });
+    const filter = person ? { ownerId: user._id, personId: person._id } : { ownerId: user._id };
+    const memories = await db.collection("memories").find(filter).sort({ createdAt: -1 }).toArray();
+    return json({ memories: memories.map((item) => ({ id: item._id.toString(), personName: item.personName, content: item.content, createdAt: item.createdAt, hasRecording: item.audioFileId instanceof ObjectId })) });
   }
   if (path[0] === "memories" && method === "POST") {
-    const body = await request.json().catch(() => ({})) as { personId?: string; content?: string };
-    const id = objectId(body.personId ?? "");
-    const content = (body.content ?? "").trim();
-    if (!id || !content || content.length > 5000) return json({ error: "person_and_transcript_required" }, 400);
+    const form = await request.formData().catch(() => null);
+    if (!form) return json({ error: "recording_and_transcript_required" }, 400);
+    const id = objectId(String(form.get("personId") ?? ""));
+    const content = String(form.get("content") ?? "").trim();
+    const recording = form.get("audio");
+    if (!id || content.length > 5000 || !(recording instanceof File) || recording.size === 0) {
+      return json({ error: "recording_required" }, 400);
+    }
+    if (recording.size > MAX_RECORDING_BYTES) return json({ error: "recording_too_large" }, 413);
+    const audioContentType = recording.type.split(";")[0].trim().toLowerCase();
+    if (!audioContentType.startsWith("audio/") || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(audioContentType)) {
+      return json({ error: "invalid_audio" }, 400);
+    }
     const person = await db.collection("people").findOne({ _id: id, ownerId: user._id });
     if (!person) return json({ error: "not_found" }, 404);
-    const result = await db.collection("memories").insertOne({ ownerId: user._id, personId: id,
-      personName: person.name, content, source: "confirmed_local_transcription", createdAt: new Date() });
-    return json({ id: result.insertedId.toString(), saved: true }, 201);
+    const memoryId = new ObjectId();
+    const bucket = new GridFSBucket(db, { bucketName: "conversationRecordings" });
+    const upload = bucket.openUploadStream(`${memoryId.toHexString()}.audio`, {
+      contentType: audioContentType,
+      metadata: { ownerId: user._id.toHexString(), personId: id.toHexString() },
+    });
+    const audioBuffer = Buffer.from(await recording.arrayBuffer());
+    const createdAt = new Date();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        upload.once("error", reject);
+        upload.once("finish", resolve);
+        upload.end(audioBuffer);
+      });
+      await db.collection("memories").insertOne({ _id: memoryId, ownerId: user._id, personId: id,
+        personName: person.name, content, source: content ? "confirmed_local_transcription" : "audio_recording", audioFileId: upload.id,
+        audioContentType, audioSize: audioBuffer.byteLength, createdAt });
+    } catch (error) {
+      await bucket.delete(upload.id).catch(() => undefined);
+      throw error;
+    }
+    return json({ id: memoryId.toHexString(), saved: true, createdAt }, 201);
   }
   if (path[0] === "transcribe" && method === "POST") {
     const form = await request.formData();
     const audio = form.get("audio");
-    if (!(audio instanceof File) || audio.size > 18 * 1024 * 1024) return json({ error: "invalid_audio" }, 400);
+    if (!(audio instanceof File)) return json({ error: "invalid_audio" }, 400);
+    if (audio.size > MAX_RECORDING_BYTES) return json({ error: "recording_too_large" }, 413);
     try { return json({ text: await transcribeAudio(Buffer.from(await audio.arrayBuffer())) }); }
     catch (error) { return modelError(error); }
   }
