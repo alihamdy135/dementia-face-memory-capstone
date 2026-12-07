@@ -191,6 +191,27 @@ def speak_result(status, person=None, wav=None):
         return False
 
 
+def speak_text_on_pi(text: str) -> bool:
+    voice = "ar" if any("\u0600" <= character <= "\u06ff" for character in text) else "en"
+    try:
+        subprocess.run(["espeak-ng", "-v", voice, "--stdin"], input=text.encode("utf-8"),
+                       check=True, timeout=110)
+        return True
+    except subprocess.CalledProcessError:
+        if voice == "ar":
+            try:
+                subprocess.run(["espeak-ng", "--stdin"], input=text.encode("utf-8"),
+                               check=True, timeout=110)
+                return True
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+        print("Could not play transcript through the Pi speaker; check espeak-ng and audio output.", file=sys.stderr)
+        return False
+    except (OSError, subprocess.TimeoutExpired):
+        print("Could not play transcript through the Pi speaker; check espeak-ng and audio output.", file=sys.stderr)
+        return False
+
+
 def run_frame(frame, encoder, matcher, gallery, people, audio_dir, latencies, last_audio, cooldown, *, website_result=None):
     start = time.perf_counter()
     try:
@@ -376,6 +397,17 @@ def main() -> int:
                         preview = bool(job.get("preview"))
                         if not has_job and not preview:
                             time.sleep(1 if job.get("paired") else 5)
+                            continue
+                        if has_job and job.get("mode") == "speak":
+                            text = job.get("text")
+                            spoken = isinstance(text, str) and speak_text_on_pi(text)
+                            try:
+                                request_website_capture(capture_url, token, {
+                                    "action": "finish", "id": job["id"],
+                                    "status": "spoken" if spoken else "speech_failed",
+                                })
+                            except (OSError, ValueError) as error:
+                                print(f"Could not report Pi speaker result: {error}", file=sys.stderr)
                             continue
                         try:
                             ok, frame = read_frame()
