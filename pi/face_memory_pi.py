@@ -377,7 +377,7 @@ def main() -> int:
                 preview_url = site + "/api/pi-camera" if args.website else ""
                 if args.website:
                     print("Website camera client ready. Pair the Pi from the signed-in Memora account.", flush=True)
-                displayed_slot = None
+                displayed_pair_code = False
                 last_preview_upload = 0.0
                 while True:
                     if args.website:
@@ -387,11 +387,10 @@ def main() -> int:
                             print(f"Website connection unavailable; retrying: {error}", file=sys.stderr)
                             time.sleep(3)
                             continue
-                        slot = job.get("slot")
-                        if not job.get("paired") and isinstance(slot, int) and slot != displayed_slot:
-                            code = hmac.digest(token.encode("utf-8"), f"memento-pair:{slot}".encode("ascii"), "sha256").hex()[:16]
+                        if not job.get("paired") and not displayed_pair_code:
+                            code = hmac.digest(token.encode("utf-8"), b"memento-pair:shared-v1", "sha256").hex()[:16]
                             print(f"Pairing code: {code}", flush=True)
-                            displayed_slot = slot
+                            displayed_pair_code = True
 
                         has_job = bool(job.get("id"))
                         preview = bool(job.get("preview"))
