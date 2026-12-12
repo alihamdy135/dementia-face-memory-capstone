@@ -629,7 +629,7 @@ export default function Home() {
     <div className="pi-pairing-code">
       <span>One Raspberry Pi pairing code</span>
       <code>{piCode || "Loading…"}</code>
-      <small>This code stays the same while the Pi’s shared secret stays the same.</small>
+      <small>Memora checks this code on the website. Your existing Pi camera bridge can stay as it is; you do not need a matching code from its terminal log.</small>
     </div>
     {piInUse && <small>The Raspberry Pi is paired with another account. That account must disconnect it first.</small>}
     {piPaired
