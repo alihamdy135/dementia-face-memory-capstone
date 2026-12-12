@@ -109,6 +109,10 @@ p { overflow-wrap: anywhere; }
   border: 1px solid #dbd2e5; color: var(--ink); background: #fdfbff; font-weight: 400;
 }
 .stack-form input::placeholder { color: #6e647a; }
+.pi-pairing-code { display: grid; gap: 8px; padding: 14px; border: 1px solid #dbd2e5; border-radius: 12px; background: #f8f3fc; }
+.pi-pairing-code > span { color: var(--ink); font-size: .9rem; font-weight: 700; }
+.pi-pairing-code code { overflow-wrap: anywhere; color: #56358a; font: 700 1.2rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+.pi-pairing-code small { color: var(--muted); font-size: .8rem; line-height: 1.45; }
 .auth-card .primary { min-height: 50px; justify-content: space-between; margin-top: 2px; }
 .auth-switch { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: .86rem; margin-top: 17px; }
 .auth-switch .text-button { padding-inline: 5px; }
