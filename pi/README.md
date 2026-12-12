@@ -95,7 +95,7 @@ For an interactive local run, use `.venv/bin/python pi/face_memory_pi.py --usb-c
 
 1. Deploy the updated website and set `PI_CAPTURE_TOKEN` in Vercel. Generate a separate random token of at least 32 characters, then put the identical value in the Pi's private environment file. Keep it out of GitHub and chat.
 2. Set the Pi's Wi-Fi to `Shepl` with Raspberry Pi Imager or NetworkManager and confirm it reconnects after reboot. NetworkManager stores the Wi-Fi credentials; do not put them in the service unit.
-3. In Memora, sign into the account that will own this shared Pi and open **Recognition**. Memora displays one persistent 16-character pairing code derived from `PI_CAPTURE_TOKEN`; the Pi service log prints the same code. It stays unchanged while that shared secret stays unchanged. Select **Pair Raspberry Pi** to pair; the account pairing still expires after 15 minutes, and another account must first disconnect the current pairing. The code grants access to the shared Pi camera, so keep the shared secret private and do not replace the code with `123`.
+3. In Memora, sign into the account that will own this shared Pi and open **Recognition**. Memora displays one persistent 16-character pairing code derived from `PI_CAPTURE_TOKEN` and verifies it on the website. The existing Pi bridge does not read or validate this code, so it does not need a script update or a matching code from its terminal log; it only needs to keep running with the same `PI_CAPTURE_TOKEN`. Select **Pair Raspberry Pi** to pair; the account pairing still expires after 15 minutes, and another account must first disconnect the current pairing. Keep the shared secret private and do not replace the code with `123`.
 4. Press **Start live preview**. While the browser page is open, it renews a short preview lease. The Pi uploads a 160×120 JPEG up to twice per second only during that preview. Face recognition uses the USB webcam's full 1280×720 capture mode; processing may be slower on the Pi 3. The website keeps only the newest frame temporarily; it expires after 30 seconds. Press **Stop live preview** or disconnect the Pi to stop sending frames.
 5. For face enrollment, open **People**, enter the person's name and relationship, then choose **Capture and save with Raspberry Pi**. For recognition, press **Recognize with Raspberry Pi**. These buttons capture one frame and return the result to the signed-in account's history. Face images are processed in memory; the saved biometric representation is the face template.
 
@@ -133,7 +133,7 @@ sudo systemctl status face-memory-pi@dementia.service
 sudo journalctl -u face-memory-pi@dementia.service -f
 ```
 
-The daemon starts after the network is online and restarts if Wi-Fi or the website is temporarily unreachable. It prints the persistent pairing code in its log; Memora displays the same code. Once deployed and paired, it reconnects automatically whenever `Shepl` Wi-Fi returns. Live frames still require the signed-in account holder to start preview in Memora. To stop and disable it:
+The daemon starts after the network is online and restarts if Wi-Fi or the website is temporarily unreachable. A previously installed runner may still print its older rotating diagnostic code; Memora does not use that log code. The existing runner continues to reconnect whenever `Shepl` Wi-Fi returns. Live frames still require the signed-in account holder to start preview in Memora. To stop and disable it:
 
 ```bash
 sudo systemctl disable --now face-memory-pi@dementia.service
