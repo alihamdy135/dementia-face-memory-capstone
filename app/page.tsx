@@ -36,8 +36,8 @@ function errorLabel(code: string) {
     live_preview_not_requested: "Start the camera preview in Memora first.",
     camera_frame_waiting: "Waiting for the Pi webcam to send a frame.",
     frame_too_large: "The Pi camera frame is too large. Lower the preview resolution.",
-    pi_invalid_pairing_code: "Enter the current code shown by the Raspberry Pi.",
-    pi_pairing_in_use_or_used: "The Pi is in use or that code was already used. Disconnect the previous account and use a fresh code.",
+    pi_invalid_pairing_code: "The pairing code did not match. Refresh this page and try the code shown again.",
+    pi_pairing_in_use_or_used: "The Pi is paired with another account. Disconnect that account before pairing here.",
     pi_capture_busy: "A Pi capture is already in progress.",
     pi_capture_expired: "The Pi did not respond in time. Check its connection and try again.",
     invalid_speech_text: "The transcript is empty or too long to send to the Pi speaker.",
@@ -185,8 +185,8 @@ export default function Home() {
     let cancelled = false;
     async function refreshPairing() {
       try {
-        const state = await api<{ paired: boolean; inUse: boolean }>("/api/pi-capture");
-        if (!cancelled) { setPiPaired(state.paired); setPiInUse(state.inUse); }
+        const state = await api<{ paired: boolean; inUse: boolean; pairingCode: string }>("/api/pi-capture");
+        if (!cancelled) { setPiPaired(state.paired); setPiInUse(state.inUse); setPiCode(state.pairingCode); }
       } catch {
         if (!cancelled) { setPiPaired(false); setPiInUse(false); }
       }
@@ -350,7 +350,7 @@ export default function Home() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ mode, code: piCode }), signal: AbortSignal.timeout(8000),
       });
-      setPiPaired(state.paired); setPiInUse(false); setPiCode("");
+      setPiPaired(state.paired); setPiInUse(false);
       setNotice(state.paired ? "Raspberry Pi paired for 15 minutes." : "Raspberry Pi disconnected.");
     } catch (error) {
       setNotice(errorLabel(error instanceof Error ? error.message : "unknown_error"));
@@ -626,16 +626,17 @@ export default function Home() {
   }
 
   const piPairing = <section className="stack-form" aria-label="Raspberry Pi pairing">
-    {piPaired ? <button type="button" className="button quiet" disabled={busy || recording}
-      onClick={() => void changePiPairing("unpair")}>Disconnect Raspberry Pi</button> : <>
-      <label>Raspberry Pi pairing code<input value={piCode} maxLength={16} autoComplete="off"
-        spellCheck={false} placeholder="16-character code from the Pi" onChange={(event) => setPiCode(event.target.value)} /></label>
-      <small>Enter the current 16-character code printed in the Pi service log. It rotates every two minutes; `123` is too short to pair.</small>
-      {piCode.trim().length > 0 && !/^[a-f0-9]{16}$/i.test(piCode.trim()) && <small role="status">The code must contain exactly 16 hexadecimal characters (0–9 and A–F).</small>}
-      {piInUse && <small>The Raspberry Pi is paired with another account.</small>}
-      <button type="button" className="button secondary" disabled={busy || recording || !/^[a-f0-9]{16}$/i.test(piCode.trim())}
-        onClick={() => void changePiPairing("pair")}>Pair Raspberry Pi</button>
-    </>}
+    <div className="pi-pairing-code">
+      <span>One Raspberry Pi pairing code</span>
+      <code>{piCode || "Loading…"}</code>
+      <small>This code stays the same while the Pi’s shared secret stays the same.</small>
+    </div>
+    {piInUse && <small>The Raspberry Pi is paired with another account. That account must disconnect it first.</small>}
+    {piPaired
+      ? <button type="button" className="button quiet" disabled={busy || recording}
+          onClick={() => void changePiPairing("unpair")}>Disconnect Raspberry Pi</button>
+      : <button type="button" className="button secondary" disabled={busy || recording || piCode.length !== 16 || piInUse}
+          onClick={() => void changePiPairing("pair")}>Pair Raspberry Pi</button>}
   </section>;
 
   if (!user) return <main className="auth-screen">
