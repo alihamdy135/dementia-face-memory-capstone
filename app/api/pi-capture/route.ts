@@ -45,8 +45,8 @@ const pairingSlot = () => Math.floor(Date.now() / 120000);
 const secret = () => process.env.PI_CAPTURE_TOKEN ?? "";
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const matches = (left: string, right: string) => timingSafeEqual(digest(left), digest(right));
-const pairingCode = (token: string, slot: number) =>
-  createHmac("sha256", token).update(`memento-pair:${slot}`).digest("hex").slice(0, 16);
+const pairingCode = (token: string) =>
+  createHmac("sha256", token).update("memento-pair:shared-v1").digest("hex").slice(0, 16);
 function pairingFilter() {
   return { _id: pairingId, expiresAt: { $gt: new Date() } };
 }
@@ -59,7 +59,10 @@ export async function GET(request: NextRequest) {
   const pairing = await db.collection<Pairing>("piPairings").findOne(pairingFilter());
   const paired = pairing?.ownerId.equals(user._id) ?? false;
   const id = request.nextUrl.searchParams.get("id") ?? "";
-  if (!id) return json({ paired, inUse: !!pairing && !paired, expiresAt: paired ? pairing?.expiresAt : null });
+  if (!id) return json({
+    paired, inUse: !!pairing && !paired, expiresAt: paired ? pairing?.expiresAt : null,
+    pairingCode: pairingCode(secret()),
+  });
   if (!paired || !pairing) return json({ error: "pi_not_paired" }, 403);
   if (!ObjectId.isValid(id)) return json({ error: "pi_capture_expired" }, 404);
   const job = await db.collection<Capture>("piCaptures").findOne({
@@ -85,12 +88,12 @@ export async function POST(request: NextRequest) {
     const pairings = db.collection<Pairing>("piPairings");
     if (input?.mode === "pair") {
       const code = typeof input.code === "string" ? input.code.trim().toLowerCase() : "";
-      const slot = [pairingSlot(), pairingSlot() - 1].find((candidate) => matches(code, pairingCode(token, candidate)));
-      if (slot === undefined) return json({ error: "pi_invalid_pairing_code" }, 400);
+      if (!matches(code, pairingCode(token))) return json({ error: "pi_invalid_pairing_code" }, 400);
       const now = new Date();
+      const slot = Date.now();
       try {
         await pairings.updateOne({
-          _id: pairingId, slot: { $lt: slot }, expiresAt: { $lte: now },
+          _id: pairingId, expiresAt: { $lte: now },
         }, { $set: { ownerId: user._id, slot, expiresAt: new Date(now.getTime() + 15 * 60 * 1000) } },
         { upsert: true });
       } catch (error) {
