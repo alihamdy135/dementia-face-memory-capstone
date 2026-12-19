@@ -343,6 +343,7 @@ def main() -> int:
     encoder = OpenCVFaceEncoder(
         model_dir / "face_detection_yunet_2023mar.onnx",
         model_dir / "face_recognition_sface_2021dec.onnx",
+        fallback_width=320 if args.website and args.usb_camera else None,
     )
     matcher = IdentityMatcher(IDENTITY_THRESHOLD, MIN_MARGIN)
     store.enqueue("device_status", "online")

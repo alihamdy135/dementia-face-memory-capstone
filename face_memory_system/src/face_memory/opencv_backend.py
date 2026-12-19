@@ -28,6 +28,8 @@ class OpenCVFaceEncoder:
         score_threshold: float = DETECTOR_SCORE_THRESHOLD,
         nms_threshold: float = DETECTOR_NMS_THRESHOLD,
         top_k: int = 5000,
+        *,
+        fallback_width: int | None = None,
     ) -> None:
         self.detector_model = Path(detector_model)
         self.recognizer_model = Path(recognizer_model)
@@ -44,6 +46,7 @@ class OpenCVFaceEncoder:
             ) from exc
         self._cv2 = cv2
         self._np = np
+        self.fallback_width = fallback_width
 
         detector_factory: Any = getattr(cv2, "FaceDetectorYN", None)
         if detector_factory is not None and hasattr(detector_factory, "create"):
@@ -101,6 +104,16 @@ class OpenCVFaceEncoder:
 
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(frame)
+        if (faces is None or len(faces) == 0) and self.fallback_width and width > self.fallback_width:
+            # Large, close faces can score better at a smaller detector input.
+            scaled_width = self.fallback_width
+            scaled_height = max(1, round(height * scaled_width / width))
+            smaller = self._cv2.resize(frame, (scaled_width, scaled_height), interpolation=self._cv2.INTER_AREA)
+            self.detector.setInputSize((scaled_width, scaled_height))
+            _, faces = self.detector.detect(smaller)
+            if faces is not None:
+                faces[:, 0:14:2] *= width / scaled_width
+                faces[:, 1:14:2] *= height / scaled_height
         if faces is None or len(faces) == 0:
             raise NoFaceError("No face detected; no identity was assigned")
         if len(faces) != 1:
