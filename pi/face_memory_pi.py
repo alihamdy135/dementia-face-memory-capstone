@@ -314,12 +314,12 @@ def main() -> int:
     parser.add_argument("--audio-dir", type=Path, default=AUDIO_DIR)
     parser.add_argument("--scan-interval", type=float, default=1.0)
     parser.add_argument("--cooldown", type=float, default=12.0)
-    parser.add_argument("--preview-interval", type=float, default=0.5, help="Seconds between 640x480 website preview frames")
+    parser.add_argument("--preview-interval", type=float, default=0.2, help="Seconds between 640x480 website preview frames (5 fps)")
     args = parser.parse_args()
     if args.website and not (args.camera or args.usb_camera):
         parser.error("--website requires --camera or --usb-camera")
-    if args.preview_interval < 0.5:
-        parser.error("--preview-interval must be at least 0.5 seconds")
+    if args.preview_interval < 0.2:
+        parser.error("--preview-interval must be at least 0.2 seconds")
     if args.website:
         site = os.environ.get("FACE_MEMORY_SYNC_URL", "").rstrip("/")
         token = os.environ.get("PI_CAPTURE_TOKEN", "")
