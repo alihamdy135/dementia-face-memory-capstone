@@ -717,9 +717,9 @@ export default function Home() {
             </div>
             <div className="camera-actions">
               <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
-              <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Recognize with Raspberry Pi"}</button>
+              <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Capture & recognize"}</button>
             </div>
-            <div className="privacy-inline"><Icon name="shield" /><span>Live preview uses small temporary frames. Recognition requests a separate full-resolution image from the Pi.</span></div>
+            <div className="privacy-inline"><Icon name="shield" /><span>Live preview only shows the camera feed; it does not detect or identify faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
           </> : <>
             <p className="muted">Use the camera on this laptop, phone, or tablet. It runs only in this browser and does not need a Raspberry Pi.</p>
             <div className={`camera-stage ${deviceCameraActive ? "live" : ""}`} aria-label="This device camera">
