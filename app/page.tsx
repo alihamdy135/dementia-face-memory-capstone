@@ -229,7 +229,7 @@ export default function Home() {
           setPiPreviewStatus("Waiting for the Pi webcam…");
         }
       }
-      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 500);
+      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 200);
     }
     void pollFrame();
     return () => {
@@ -719,7 +719,7 @@ export default function Home() {
               <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
               <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Capture & recognize"}</button>
             </div>
-            <div className="privacy-inline"><Icon name="shield" /><span>Live preview shows 640×480 camera frames up to twice per second; it does not detect or identify faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
+            <div className="privacy-inline"><Icon name="shield" /><span>Live preview shows 640×480 frames up to 5 times per second; it does not detect or identify faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
           </> : <>
             <p className="muted">Use the camera on this laptop, phone, or tablet. It runs only in this browser and does not need a Raspberry Pi.</p>
             <div className={`camera-stage ${deviceCameraActive ? "live" : ""}`} aria-label="This device camera">
