@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const sharedPiId = "shared-pi";
-const maxFrameBytes = 200 * 1024;
+const maxFrameBytes = 500 * 1024;
 const frameLifetimeMs = 30_000;
 const previewLeaseMs = 20_000;
 
