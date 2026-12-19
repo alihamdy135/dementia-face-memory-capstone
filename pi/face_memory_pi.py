@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import statistics
 import subprocess
 import sys
@@ -406,6 +407,35 @@ def main() -> int:
                         preview = bool(job.get("preview"))
                         if not has_job and not preview:
                             time.sleep(1 if job.get("paired") else 5)
+                            continue
+                        if has_job and job.get("mode") == "play_recording":
+                            status = "speech_failed"
+                            try:
+                                request = Request(f"{capture_url}?recordingJob={job['id']}",
+                                                  headers={"Authorization": f"Bearer {token}"})
+                                limit = 4 * 1024 * 1024
+                                with urlopen(request, timeout=20) as response:
+                                    audio = response.read(limit + 1)
+                                if not audio or len(audio) > limit:
+                                    raise ValueError("Invalid recording size")
+                                with tempfile.TemporaryDirectory() as directory:
+                                    source = Path(directory) / "recording.audio"
+                                    wav = Path(directory) / "recording.wav"
+                                    source.write_bytes(audio)
+                                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(source),
+                                                    "-vn", "-ac", "2", "-ar", "48000", "-t", "570", str(wav)],
+                                                   check=True, timeout=20)
+                                    subprocess.run(["aplay", "-q", "-D", "plughw:CARD=Headphones,DEV=0", str(wav)],
+                                                   check=True, timeout=575)
+                                status = "spoken"
+                            except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                                print(f"Pi recording playback failed: {type(error).__name__}", file=sys.stderr)
+                            try:
+                                request_website_capture(capture_url, token, {
+                                    "action": "finish", "id": job["id"], "status": status,
+                                })
+                            except (OSError, ValueError) as error:
+                                print(f"Could not report Pi playback result: {error}", file=sys.stderr)
                             continue
                         if has_job and job.get("mode") == "speak":
                             text = job.get("text")

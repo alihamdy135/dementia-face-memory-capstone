@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { ObjectId } from "mongodb";
+import { GridFSBucket, ObjectId } from "mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/web/lib/auth";
 import { database } from "@/web/lib/db";
@@ -24,6 +24,7 @@ type Capture = {
   result?: Result;
   enrollment?: { name: string; relationship: string; personId: ObjectId | null } | null;
   speechText?: string;
+  memoryId?: ObjectId;
 };
 type PiPerson = {
   _id: ObjectId;
@@ -52,6 +53,36 @@ function pairingFilter() {
 }
 
 export async function GET(request: NextRequest) {
+  const downloadId = request.nextUrl.searchParams.get("recordingJob");
+  if (downloadId !== null) {
+    const token = secret();
+    if (token.length < 32 || !matches(request.headers.get("authorization") ?? "", `Bearer ${token}`)) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    if (!ObjectId.isValid(downloadId)) return json({ error: "not_found" }, 404);
+    const db = await database();
+    const pair = await db.collection<Pairing>("piPairings").findOne(pairingFilter());
+    if (!pair) return json({ error: "pi_not_paired" }, 403);
+    const job = await db.collection<Capture>("piCaptures").findOne({
+      _id: pair.ownerId, pairSlot: pair.slot, requestId: new ObjectId(downloadId),
+      state: "running", expiresAt: { $gt: new Date() },
+    });
+    if (!job?.memoryId) return json({ error: "not_found" }, 404);
+    const memory = await db.collection("memories").findOne({ _id: job.memoryId, ownerId: pair.ownerId });
+    if (!(memory?.audioFileId instanceof ObjectId)) return json({ error: "not_found" }, 404);
+    const chunks: Buffer[] = [];
+    try {
+      for await (const chunk of new GridFSBucket(db, { bucketName: "conversationRecordings" }).openDownloadStream(memory.audioFileId)) {
+        chunks.push(Buffer.from(chunk));
+      }
+    } catch {
+      return json({ error: "recording_not_found" }, 404);
+    }
+    return new NextResponse(new Uint8Array(Buffer.concat(chunks)), {
+      headers: { "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" },
+    });
+  }
+
   const user = await currentUser();
   if (!user) return json({ error: "unauthorized" }, 401);
   if (secret().length < 32) return json({ error: "pi_capture_not_configured" }, 503);
@@ -82,7 +113,7 @@ export async function POST(request: NextRequest) {
     const origin = request.headers.get("origin");
     if (origin && origin !== request.nextUrl.origin) return json({ error: "unauthorized" }, 403);
     const input = await request.json().catch(() => null) as {
-      mode?: string; code?: string; name?: string; relationship?: string; personId?: string; text?: string;
+      mode?: string; code?: string; name?: string; relationship?: string; personId?: string; text?: string; memoryId?: string;
     } | null;
     const db = await database();
     const pairings = db.collection<Pairing>("piPairings");
@@ -119,6 +150,7 @@ export async function POST(request: NextRequest) {
     if (!pairing) return json({ error: "pi_not_paired" }, 403);
     let enrollment: Capture["enrollment"] = null;
     let speechText: string | undefined;
+    let memoryId: ObjectId | undefined;
     if (input?.mode === "enroll") {
       const name = typeof input.name === "string" ? input.name.trim() : "";
       const relationship = typeof input.relationship === "string" ? input.relationship.trim() : "";
@@ -132,6 +164,11 @@ export async function POST(request: NextRequest) {
     } else if (input?.mode === "speak") {
       speechText = typeof input.text === "string" ? input.text.trim() : "";
       if (!speechText || speechText.length > 1200) return json({ error: "invalid_speech_text" }, 400);
+    } else if (input?.mode === "play_recording") {
+      if (typeof input.memoryId !== "string" || !ObjectId.isValid(input.memoryId)) return json({ error: "not_found" }, 404);
+      memoryId = new ObjectId(input.memoryId);
+      const memory = await db.collection("memories").findOne({ _id: memoryId, ownerId: user._id });
+      if (!(memory?.audioFileId instanceof ObjectId)) return json({ error: "not_found" }, 404);
     } else if (input?.mode && input.mode !== "recognize") {
       return json({ error: "invalid_capture_request" }, 400);
     }
@@ -140,15 +177,16 @@ export async function POST(request: NextRequest) {
     const now = new Date();
     const jobFields = {
       requestId, pairSlot: pairing.slot, state: "queued" as const, enrollment,
-      expiresAt: new Date(now.getTime() + (speechText ? 120000 : 15000)),
+      expiresAt: new Date(now.getTime() + (speechText || memoryId ? 120000 : 15000)),
       ...(speechText ? { speechText } : {}),
+      ...(memoryId ? { memoryId } : {}),
     };
     try {
       await jobs.updateOne({
         _id: user._id, $or: [{ state: "done" }, { expiresAt: { $lte: now } }, { pairSlot: { $ne: pairing.slot } }],
       }, {
         $set: jobFields,
-        $unset: speechText ? { result: "" } : { result: "", speechText: "" },
+        $unset: { result: "", ...(speechText ? {} : { speechText: "" }), ...(memoryId ? {} : { memoryId: "" }) },
       }, { upsert: true });
     } catch (error) {
       if ((error as { code?: number }).code === 11000) return json({ error: "pi_capture_busy" }, 409);
@@ -180,8 +218,10 @@ export async function POST(request: NextRequest) {
       { $set: { state: "running", expiresAt: new Date(now.getTime() + 120000) } },
       { returnDocument: "after" },
     );
+    if (job?.memoryId) await jobs.updateOne({ _id: ownerId, requestId: job.requestId }, { $set: { expiresAt: new Date(now.getTime() + 600000) } });
     if (!job) return json({ id: null, slot, paired: true, preview: !!preview });
     const id = job.requestId.toHexString();
+    if (job.memoryId) return json({ id, slot, paired: true, preview: !!preview, mode: "play_recording" });
     if (job.speechText) return json({ id, slot, paired: true, preview: !!preview, mode: "speak", text: job.speechText });
     if (job.enrollment) return json({ id, slot, paired: true, preview: !!preview, mode: "enroll" });
     const people = await db.collection<PiPerson>("people").find({ ownerId: ownerId }, {
@@ -203,7 +243,7 @@ export async function POST(request: NextRequest) {
   const filter = { _id: ownerId, pairSlot: pairing.slot, requestId, state: "running" as const, expiresAt: { $gt: now } };
   const job = await jobs.findOne(filter);
   if (!job) return json({ error: "pi_capture_expired" }, 404);
-  if (job.speechText) {
+  if (job.speechText || job.memoryId) {
     if (body.status !== "spoken" && body.status !== "speech_failed") {
       return json({ error: "invalid_speech_result" }, 400);
     }

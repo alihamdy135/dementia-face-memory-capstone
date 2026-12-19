@@ -42,6 +42,7 @@ function errorLabel(code: string) {
     pi_capture_busy: "A Pi capture is already in progress.",
     pi_capture_expired: "The Pi did not respond in time. Check its connection and try again.",
     invalid_speech_text: "The transcript is empty or too long to send to the Pi speaker.",
+    pi_playback_failed: "The Pi could not play the recording through its headphone jack.",
     pi_speech_failed: "The Pi could not speak the transcript. Check espeak-ng and its speaker connection.",
     recording_required: "Make a recording before saving this conversation.",
     recording_too_large: "This recording is over 4 MB. Record a shorter clip, then try again.",
@@ -311,6 +312,29 @@ export default function Home() {
       if (result) return result;
     }
     throw new Error("pi_capture_expired");
+  }
+
+  async function playRecordingOnPi(memoryId: string) {
+    if (busy || recording) return;
+    if (!piPaired) { setNotice("Pair your Pi in Recognition, then return here to play the recording."); return; }
+    setBusy(true);
+    setNotice("Sending the saved recording to the Raspberry Pi earphone…");
+    try {
+      const { id } = await api<{ id: string }>("/api/pi-capture", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "play_recording", memoryId }),
+      });
+      const deadline = Date.now() + 605000;
+      while (Date.now() < deadline) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 1000));
+        const { result: playback } = await api<{ result: Recognition | null }>(`/api/pi-capture?id=${encodeURIComponent(id)}`);
+        if (!playback) continue;
+        if (playback.status === "spoken") { setNotice("The recording played through the Raspberry Pi earphone."); return; }
+        throw new Error("pi_playback_failed");
+      }
+      throw new Error("pi_capture_expired");
+    } catch (error) { setNotice(errorLabel(error instanceof Error ? error.message : "pi_playback_failed")); }
+    finally { setBusy(false); }
   }
 
   async function speakOnPi(text: string) {
@@ -660,7 +684,7 @@ export default function Home() {
           {recordedAudioUrl && <section className="recording-playback-card"><strong>Listen to the original recording</strong><audio controls preload="metadata" src={recordedAudioUrl}>Your browser cannot play this recording.</audio><small className="muted">This player uses your device’s selected speaker or headphones. Saved recordings are available in Conversations.</small></section>}
         </div><aside className="recognition-aside"><div className="aside-illustration"><div className="face-orbit"><span><Icon name="focus" /></span></div><span className="aside-spark">✦</span></div><span className="eyebrow">HOW IT WORKS</span><h2>From a face<br />to a name.</h2><ul className="steps-list"><li><span>1</span><div><strong>Detect a face</strong><small>Look for one clear face in the frame.</small></div></li><li><span>2</span><div><strong>Create a face template</strong><small>Process the image in memory.</small></div></li><li><span>3</span><div><strong>Check for a match</strong><small>Return a name only when the match is clear.</small></div></li></ul><div className="threshold-box"><span className="tiny-dot" /> Demo mode · Provisional threshold</div></aside></section>}
 
-      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">SAVED RECORDINGS &amp; TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{conversationMemories.length} saved</span></div>{conversationMemories.length ? <div className="conversation-list">{conversationMemories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong>{item.content ? <p>{item.content}</p> : <p className="muted">Audio recording saved; transcript is unavailable.</p>}<small>Saved {new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small>{item.hasRecording ? <audio className="conversation-recording" controls preload="none" src={`/api/memories?audioId=${encodeURIComponent(item.id)}`}>Your browser cannot play this recording.</audio> : <small className="muted">This older note has no saved audio recording.</small>}{item.content && <div className="conversation-playback-actions"><button className="button secondary" type="button" onClick={() => listenToTranscriptHere(item.content)}><Icon name="volume" /> Listen to transcript</button><button className="button secondary" type="button" disabled={!piPaired || busy} onClick={() => void speakOnPi(item.content)}><Icon name="volume" /> Speak transcript on Pi</button></div>}</div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No recordings yet</strong><span>After confirming a match and getting permission, record a conversation to save its audio, transcript, and timestamp here.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
+      {page === "memories" && <section className="panel conversations-page"><div className="panel-heading"><div><span className="eyebrow">SAVED RECORDINGS &amp; TRANSCRIPTS</span><h2>Conversations and notes</h2></div><span className="tiny-counter">{conversationMemories.length} saved</span></div>{conversationMemories.length ? <div className="conversation-list">{conversationMemories.map((item) => <article className="conversation-item" key={item.id}><span className="conversation-wave"><Icon name="mic" /></span><div><strong>{item.personName ?? "Person"}</strong>{item.content ? <p>{item.content}</p> : <p className="muted">Audio recording saved; transcript is unavailable.</p>}<small>Saved {new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small>{item.hasRecording ? <><audio className="conversation-recording" controls preload="none" src={`/api/memories?audioId=${encodeURIComponent(item.id)}`}>Your browser cannot play this recording.</audio><button className="button secondary" type="button" disabled={busy} onClick={() => void playRecordingOnPi(item.id)}><Icon name="volume" /> Play recording on Pi</button></> : <small className="muted">This older note has no saved audio recording.</small>}{item.content && <div className="conversation-playback-actions"><button className="button secondary" type="button" onClick={() => listenToTranscriptHere(item.content)}><Icon name="volume" /> Listen to transcript</button><button className="button secondary" type="button" disabled={!piPaired || busy} onClick={() => void speakOnPi(item.content)}><Icon name="volume" /> Speak transcript on Pi</button></div>}</div></article>)}</div> : <div className="empty-state"><div className="empty-illustration"><Icon name="notes" /></div><strong>No recordings yet</strong><span>After confirming a match and getting permission, record a conversation to save its audio, transcript, and timestamp here.</span><button className="button secondary" onClick={() => setPage("recognize")}>Go to recognition <Icon name="arrow" /></button></div>}</section>}
       <footer className="page-footer"><span>Memora <i /> Local Capstone prototype</span><span>Face matches are suggestions. Confirm the identity before recording.</span></footer>
     </main>
   </div>;
