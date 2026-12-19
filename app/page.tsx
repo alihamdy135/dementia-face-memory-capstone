@@ -712,14 +712,14 @@ export default function Home() {
             <p className="muted">Use the USB webcam connected to the Raspberry Pi. Pair the Pi to start preview or capture a full-resolution frame.</p>
             {piPairing}
             <div className={`camera-stage ${piPreviewFrame ? "live" : ""}`} aria-label="Raspberry Pi live camera preview">
-              {piPreviewFrame ? <img src={piPreviewFrame} alt="Live low-resolution frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
+              {piPreviewFrame ? <img src={piPreviewFrame} alt="Live 640 by 480 frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
               <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
             </div>
             <div className="camera-actions">
               <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
               <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Capture & recognize"}</button>
             </div>
-            <div className="privacy-inline"><Icon name="shield" /><span>Live preview only shows the camera feed; it does not detect or identify faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
+            <div className="privacy-inline"><Icon name="shield" /><span>Live preview shows 640×480 camera frames up to twice per second; it does not detect or identify faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
           </> : <>
             <p className="muted">Use the camera on this laptop, phone, or tablet. It runs only in this browser and does not need a Raspberry Pi.</p>
             <div className={`camera-stage ${deviceCameraActive ? "live" : ""}`} aria-label="This device camera">
