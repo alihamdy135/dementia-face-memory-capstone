@@ -9,7 +9,7 @@ services:
 
   face-model:
     build:
-      context: ./face_memory_system
+      context: ./application/python-backend
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:

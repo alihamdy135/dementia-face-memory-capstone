@@ -16,7 +16,7 @@ Some research datasets do not publish a capture session for each image. In that 
 
 ## Manifest template
 
-Copy `face_memory_system/examples/manifest_template.csv` to the private data directory. The following example lists file names only; it does not include evaluation images:
+Copy `application/python-backend/examples/manifest_template.csv` to the private data directory. The following example lists file names only; it does not include evaluation images:
 
 ```csv
 image_path,person_id,split,session_id
@@ -31,12 +31,6 @@ Each known identity must appear in `gallery`, `validation`, and `test`. A strang
 
 ## Select a threshold and report metrics
 
-Choose the threshold on validation data only. `unknown_fpir ≤ 0.05` is an example proposed target; select the acceptable limit before running test. Freeze `model_version` and `min_margin` before testing. The test report must use the validation calibration report.
+Choose the threshold on validation data only. `unknown_fpir ≤ 0.05` is an example proposed target; select the acceptable limit before running test. Freeze `model_version` and `min_margin` before testing. The test report must use the validation calibration and must not change after viewing test outcomes.
 
-- `known_top1_accuracy`: correct known-person identifications divided by all known queries. Rejecting a known person or returning the wrong identity is an error.
-- `macro_f1`: the unweighted mean F1 across known identity classes and the `Unknown` class.
-- `unknown_fpir`: the share of stranger images incorrectly assigned to any enrolled person.
-- Record the sample size, known and unknown counts, enrolled identities, detection or embedding failures, camera, and device.
-- The image evaluation CLI measures the image-to-match path. It does not measure end-to-end latency from a live camera frame to spoken audio on a Pi.
-
-Do not claim the 80% goal is met until an eligible test report demonstrates it. The website's default threshold is a provisional demo setting, not a threshold validated for real use.
+The project report should describe the dataset, consent, image-level or session-level protocol, hardware, camera, lighting, model version, threshold-selection method, failures, and results. Store detailed reports and identity-level information under private local storage; publish only reviewed aggregate results.

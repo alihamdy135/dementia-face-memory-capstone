@@ -9,6 +9,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+**/.ipynb_checkpoints/
 data/
 private_data/
 **/*.sqlite3
@@ -26,13 +27,13 @@ private_data/
 **/*.webp
 reports/private/
 reports/fei_poster_figures/
-face_memory_system/data/
-face_memory_system/models/*.onnx
+application/python-backend/data/
+application/python-backend/models/*.onnx
 deliverables/03_pi3_models/models/*.onnx
 !deliverables/04_reports/*.pdf
 !deliverables/06_hardware/*.pdf
-face_memory_system/reports/private/
-face_memory_system/.pytest_cache/
+application/python-backend/reports/private/
+application/python-backend/.pytest_cache/
 dementia_face_memory_prototype.zip
 *.pdf
 uploads/
