@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hmac
 import json
 import os
@@ -280,6 +280,8 @@ def open_camera(args):
             raise RuntimeError(f"Cannot open USB camera {args.usb_camera}")
         camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        camera.set(cv2.CAP_PROP_FPS, 30)
+        camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         try:
             width = int(camera.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(camera.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -308,6 +310,7 @@ def main() -> int:
     source.add_argument("--video", type=Path, help="Local test video")
     source.add_argument("--camera", action="store_true", help="Use Picamera2 CSI camera")
     source.add_argument("--usb-camera", metavar="DEVICE", help="Use a USB webcam, for example /dev/video0")
+    parser.add_argument("--webrtc", action="store_true", help="Enable WebRTC preview for the USB website camera")
     parser.add_argument("--website", action="store_true", help="Wait for paired website requests and optional live preview")
     parser.add_argument("--import-person", type=Path, action="append", default=[], help="Import one downloaded private person export")
     parser.add_argument("--db", type=Path, default=DB_PATH)
@@ -318,6 +321,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.website and not (args.camera or args.usb_camera):
         parser.error("--website requires --camera or --usb-camera")
+    if args.webrtc and not (args.website and args.usb_camera):
+        parser.error("--webrtc requires --website and --usb-camera")
     if args.preview_interval < 0.2:
         parser.error("--preview-interval must be at least 0.2 seconds")
     if args.website:
@@ -372,7 +377,11 @@ def main() -> int:
                 capture.release()
         else:
             import cv2
-            with open_camera(args) as read_frame:
+            with ExitStack() as stack:
+                read_frame = stack.enter_context(open_camera(args))
+                if args.webrtc:
+                    from webrtc_preview import share_camera
+                    read_frame = stack.enter_context(share_camera(read_frame, site + "/api/pi-stream", token))
                 capture_url = site + "/api/pi-capture" if args.website else ""
                 preview_url = site + "/api/pi-camera" if args.website else ""
                 if args.website:
@@ -410,6 +419,9 @@ def main() -> int:
                             continue
                         try:
                             ok, frame = read_frame()
+                            if has_job and args.usb_camera:
+                                # Discard the queued frame from before the capture request.
+                                ok, frame = read_frame()
                             if not ok or frame is None:
                                 raise RuntimeError("USB/CSI camera returned no frame")
                             if preview and not has_job and time.monotonic() - last_preview_upload >= args.preview_interval:

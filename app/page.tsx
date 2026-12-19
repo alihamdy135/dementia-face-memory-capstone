@@ -1,5 +1,6 @@
 "use client";
 
+import { PiPreview } from "./pi-preview";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 type Person = { id: string; name: string; relationship: string; photoCount: number; createdAt?: string };
@@ -14,7 +15,7 @@ const emptyData: AppData = { people: [], recognitions: [], memories: [] };
 const MAX_RECORDING_BYTES = 4 * 1024 * 1024;
 const statusLabels: Record<string, string> = {
   known: "Known person", unknown: "Unknown person", ambiguous: "Uncertain match",
-  no_face: "No face detected", multiple_faces: "Multiple faces detected", invalid_image: "Invalid image",
+  no_face: "No face detected. Center one well-lit face closer to the camera and capture again.", multiple_faces: "Multiple faces detected", invalid_image: "Invalid image",
 };
 
 function errorLabel(code: string) {
@@ -131,9 +132,6 @@ export default function Home() {
   const [piInUse, setPiInUse] = useState(false);
   const [piCode, setPiCode] = useState("");
   const [piPreview, setPiPreview] = useState(false);
-  const [piPreviewBusy, setPiPreviewBusy] = useState(false);
-  const [piPreviewFrame, setPiPreviewFrame] = useState("");
-  const [piPreviewStatus, setPiPreviewStatus] = useState("Start the preview to see the Raspberry Pi camera.");
   const [recognitionSource, setRecognitionSource] = useState<"pi" | "device">("pi");
   const [deviceCameraActive, setDeviceCameraActive] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
@@ -197,70 +195,8 @@ export default function Home() {
   }, [user, page]);
 
   useEffect(() => {
-    if (!piPreview || !user || page !== "recognize" || !piPaired) return;
-    let cancelled = false;
-    let timer = 0;
-    let activeUrl = "";
-    async function pollFrame() {
-      try {
-        const response = await fetch("/api/pi-camera", { cache: "no-store" });
-        if (!response.ok) {
-          const payload = await response.json().catch(() => ({}));
-          if (activeUrl) { URL.revokeObjectURL(activeUrl); activeUrl = ""; }
-          if (!cancelled) {
-            setPiPreviewFrame("");
-            setPiPreviewStatus(payload.error === "camera_frame_waiting"
-              ? "Waiting for the Pi webcam…"
-              : payload.error === "live_preview_not_requested" ? "Preview paused. Start it again to resume." : "Reconnect the paired Pi to continue.");
-          }
-        } else {
-          const nextUrl = URL.createObjectURL(await response.blob());
-          if (!cancelled) {
-            if (activeUrl) URL.revokeObjectURL(activeUrl);
-            activeUrl = nextUrl;
-            setPiPreviewFrame(nextUrl);
-            setPiPreviewStatus("Live from the Raspberry Pi USB camera");
-          } else URL.revokeObjectURL(nextUrl);
-        }
-      } catch {
-        if (activeUrl) { URL.revokeObjectURL(activeUrl); activeUrl = ""; }
-        if (!cancelled) {
-          setPiPreviewFrame("");
-          setPiPreviewStatus("Waiting for the Pi webcam…");
-        }
-      }
-      if (!cancelled) timer = window.setTimeout(() => void pollFrame(), 200);
-    }
-    void pollFrame();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (activeUrl) URL.revokeObjectURL(activeUrl);
-    };
-  }, [piPreview, user, page, piPaired]);
-
-  useEffect(() => {
-    if (!piPreview) return;
-    const heartbeat = window.setInterval(() => {
-      void api("/api/pi-camera", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode: "keepalive" }), signal: AbortSignal.timeout(5000),
-      }).catch(() => setPiPreviewStatus("Preview lease expired. Stop and start the preview again."));
-    }, 5000);
-    return () => window.clearInterval(heartbeat);
-  }, [piPreview]);
-
-  useEffect(() => {
-    if (!piPreview || (page === "recognize" && recognitionSource === "pi" && piPaired && user)) return;
-    if (piPreview) {
-      setPiPreview(false);
-      setPiPreviewFrame("");
-      void fetch("/api/pi-camera", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode: "stop" }), keepalive: true,
-      }).catch(() => undefined);
-    }
-  }, [piPreview, page, piPaired, user, recognitionSource]);
+    if (page !== "recognize" || recognitionSource !== "pi" || !piPaired || !user) setPiPreview(false);
+  }, [page, recognitionSource, piPaired, user]);
 
   useEffect(() => () => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
@@ -433,22 +369,6 @@ export default function Home() {
     } finally { setBusy(false); }
   }
 
-  async function changePiPreview(enabled: boolean) {
-    if (piPreviewBusy || !piPaired) return;
-    setPiPreviewBusy(true);
-    try {
-      await api("/api/pi-camera", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode: enabled ? "start" : "stop" }), signal: AbortSignal.timeout(8000),
-      });
-      setPiPreview(enabled);
-      setPiPreviewFrame("");
-      setPiPreviewStatus(enabled ? "Connecting to the Raspberry Pi webcam…" : "Live preview stopped.");
-    } catch (error) {
-      setNotice(errorLabel(error instanceof Error ? error.message : "camera_frame_waiting"));
-    } finally { setPiPreviewBusy(false); }
-  }
-
   function stopDeviceCamera() {
     deviceCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     deviceCameraStreamRef.current = null;
@@ -461,7 +381,7 @@ export default function Home() {
       setNotice("This browser cannot open a camera. Use HTTPS or choose a photo instead.");
       return;
     }
-    if (piPreview) await changePiPreview(false);
+    setPiPreview(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
@@ -711,15 +631,12 @@ export default function Home() {
           {recognitionSource === "pi" ? <>
             <p className="muted">Use the USB webcam connected to the Raspberry Pi. Pair the Pi to start preview or capture a full-resolution frame.</p>
             {piPairing}
-            <div className={`camera-stage ${piPreviewFrame ? "live" : ""}`} aria-label="Raspberry Pi live camera preview">
-              {piPreviewFrame ? <img src={piPreviewFrame} alt="Live 640 by 480 frame from the paired Raspberry Pi USB webcam" /> : <div className="camera-placeholder"><div className="camera-ring"><Icon name="camera" /></div><strong>{piPreviewStatus}</strong><span>Preview is off until you start it.</span></div>}
-              <div className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></div>
-            </div>
+            <PiPreview key={String(piPreview)} enabled={piPreview && piPaired} />
             <div className="camera-actions">
-              <button className="button secondary" disabled={!piPaired || piPreviewBusy || recording} onClick={() => void changePiPreview(!piPreview)}><Icon name="camera" /> {piPreviewBusy ? "Connecting…" : piPreview ? "Stop live preview" : "Start live preview"}</button>
+              <button className="button secondary" disabled={!piPaired || recording} onClick={() => setPiPreview(!piPreview)}><Icon name="camera" /> {piPreview ? "Stop live preview" : "Start live preview"}</button>
               <button className="button primary" disabled={!piPaired || busy || recording} onClick={() => void captureWithPi()}><Icon name="camera" /> {busy ? "Working…" : "Capture & recognize"}</button>
             </div>
-            <div className="privacy-inline"><Icon name="shield" /><span>Live preview shows 640×480 frames up to 5 times per second; Wi-Fi and server delay affect smoothness. Preview does not detect faces. Press Capture &amp; recognize to take one full-resolution photo and check for a match.</span></div>
+            <div className="privacy-inline"><Icon name="shield" /><span>Live video helps you frame one face. Press Capture &amp; recognize to take a full-resolution photo and check for a match.</span></div>
           </> : <>
             <p className="muted">Use the camera on this laptop, phone, or tablet. It runs only in this browser and does not need a Raspberry Pi.</p>
             <div className={`camera-stage ${deviceCameraActive ? "live" : ""}`} aria-label="This device camera">
